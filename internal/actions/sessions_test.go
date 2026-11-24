@@ -42,13 +42,15 @@ done
 env > "$out.env"
 pwd > "$out.pwd"
 echo started > "$out.started"
+rule=────────────────────────────────────────
 if [ -n "$HADRON_TEST_BOX_GATE" ]; then
   while [ ! -e "$HADRON_TEST_BOX_GATE" ]; do sleep 0.02; done
   rm -f "$HADRON_TEST_BOX_GATE"
   : > "$out.ready"
 fi
 if [ -n "$HADRON_TEST_BUSY" ]; then ( while [ -e "$HADRON_TEST_BUSY" ]; do :; done ) & fi
-if [ -z "$HADRON_TEST_SILENT" ]; then printf '│ > \n'; fi
+# The prompt as Claude Code 2.1.33x draws it: a rule, the arrow and a no-break space, a rule, the footer.
+if [ -z "$HADRON_TEST_SILENT" ]; then printf '%s\n\342\235\257\302\240\n%s\n  Opus 5.5 · ~/Documents/acme\n  \342\217\265\342\217\265 bypass permissions on (shift+tab to cycle)\n' "$rule" "$rule"; fi
 while IFS= read -r line; do printf '%s\n' "$line" >> "$out.in"; [ "$line" = "/exit" ] && exit 0; done
 `
 
@@ -348,7 +350,7 @@ func TestSendKeysScreenInterruptStopAndRestartResume(t *testing.T) {
 
 	var screen ScreenOut
 	h.do("session_read_screen", m{"card": "talker"}, &screen)
-	if !screen.Running || !strings.Contains(screen.Screen, "│ >") || !strings.Contains(screen.Screen, "from the planner") {
+	if !screen.Running || !strings.Contains(screen.Screen, "❯") || !strings.Contains(screen.Screen, "from the planner") {
 		t.Fatalf("screen = %+v", screen)
 	}
 	h.do("session_read_screen", m{"card": "talker", "lines": 1}, &screen)

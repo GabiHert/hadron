@@ -119,6 +119,9 @@ func (s *Service) pressure() int {
 // SetPressureForTest swaps the memory pressure reading. Tests use it.
 func (s *Service) SetPressureForTest(f func() int) { s.cfg.Pressure = f }
 
+// SetGuardCalmForTest swaps how long the pressure must stay low before the guard may warn again.
+func (s *Service) SetGuardCalmForTest(d time.Duration) { s.cfg.GuardCalm = d }
+
 // SetGuardMinIdleForTest swaps how long a session must be quiet before the guard may sleep it.
 func (s *Service) SetGuardMinIdleForTest(d time.Duration) { s.cfg.GuardMinIdle = d }
 
@@ -349,9 +352,10 @@ func (s *Service) GuardTick() GuardResult {
 	level := s.pressure()
 	res := GuardResult{Level: level}
 	if level < pty.PressureWarning {
-		s.guardWarned.Store(false)
+		s.calm(level)
 		return res
 	}
+	s.guardCalmSince.Store(0)
 	if !s.sweeping.CompareAndSwap(false, true) {
 		return res
 	}
@@ -397,7 +401,6 @@ func (s *Service) GuardTick() GuardResult {
 		}
 	}
 	if len(res.Slept) > 0 {
-		s.guardWarned.Store(false)
 		return res
 	}
 	// Warn only when every session is held awake by its work, once per stretch of pressure.
@@ -409,6 +412,28 @@ func (s *Service) GuardTick() GuardResult {
 		res.Warn = true
 	}
 	return res
+}
+
+// DefaultGuardCalm is how long the pressure must stay below warning before a new stretch of pressure
+// may warn again. macOS's reading flickers between normal and warning for minutes on a full Mac,
+// and resetting on every normal reading repeated the warning every few minutes.
+const DefaultGuardCalm = 10 * time.Minute
+
+// calm notes a reading below warning, and ends the stretch of pressure once the pressure has stayed
+// low for the calm period. An unknown reading (0) changes nothing.
+func (s *Service) calm(level int) {
+	if level <= 0 {
+		return
+	}
+	now := time.Now().UnixNano()
+	s.guardCalmSince.CompareAndSwap(0, now)
+	wait := s.cfg.GuardCalm
+	if wait <= 0 {
+		wait = DefaultGuardCalm
+	}
+	if since := s.guardCalmSince.Load(); since != 0 && time.Duration(now-since) >= wait {
+		s.guardWarned.Store(false)
+	}
 }
 
 func (s *Service) guardMinIdle() time.Duration {
@@ -436,14 +461,54 @@ func GuardNotices(res GuardResult) map[string]string {
 	if !res.Warn {
 		return out
 	}
-	by := map[string][]string{}
-	for _, c := range res.Awake {
-		by[c.Session.WorkspaceID] = append(by[c.Session.WorkspaceID], c.Card.Nick)
+	// Each session is listed under what keeps it awake, in the order the reasons first appear.
+	type group struct {
+		why   string
+		names []string
 	}
-	for ws, names := range by {
-		out[ws] = fmt.Sprintf("The Mac is short of memory (pressure: %s), and every session is busy, so Hadron put none to sleep. Busy: %s. Stopping one you do not need frees its memory.", level, strings.Join(names, ", "))
+	by := map[string][]*group{}
+	for _, c := range res.Awake {
+		why := awakeReason(c.Blocker)
+		var g *group
+		for _, x := range by[c.Session.WorkspaceID] {
+			if x.why == why {
+				g = x
+			}
+		}
+		if g == nil {
+			g = &group{why: why}
+			by[c.Session.WorkspaceID] = append(by[c.Session.WorkspaceID], g)
+		}
+		g.names = append(g.names, c.Card.Nick)
+	}
+	for ws, groups := range by {
+		parts := make([]string, len(groups))
+		for i, g := range groups {
+			parts[i] = g.why + ": " + strings.Join(g.names, ", ")
+		}
+		out[ws] = fmt.Sprintf("The Mac is short of memory (pressure: %s), and Hadron could put no session to sleep. %s. Stopping one you do not need frees its memory.", level, strings.Join(parts, "; "))
 	}
 	return out
+}
+
+// awakeReason turns a blocker ("it is working") into the start of a notice line ("Working").
+func awakeReason(blocker string) string {
+	switch {
+	case blocker == "":
+		return "Kept awake"
+	case strings.HasPrefix(blocker, "it is working"):
+		return "Working"
+	case strings.Contains(blocker, "question"):
+		return "Waiting for an answer"
+	case strings.Contains(blocker, "process it started"):
+		return "Running a test or build"
+	case strings.Contains(blocker, "not at Claude's prompt"):
+		return "Not at Claude's prompt (a dialog or menu may be open)"
+	case strings.Contains(blocker, "does not run claude"):
+		return "Not resumable (it does not run claude)"
+	}
+	b := strings.TrimPrefix(blocker, "it ")
+	return strings.ToUpper(b[:1]) + b[1:]
 }
 
 // Wake brings a card's sleeping session back: it resumes the same Claude conversation and returns

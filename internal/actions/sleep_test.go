@@ -295,7 +295,8 @@ func TestTheMemoryGuardOnlyWarnsWhenEverySessionIsBusy(t *testing.T) {
 	if len(res.Slept) != 0 || !res.Warn {
 		t.Fatalf("guard = %+v, want a warning and nothing asleep", res)
 	}
-	if note := sessions.GuardNotices(res)[w.ID]; !strings.Contains(note, "billing-fix") || !strings.Contains(note, "none to sleep") {
+	// It names what keeps each session awake, not "busy" for all of them.
+	if note := sessions.GuardNotices(res)[w.ID]; !strings.Contains(note, "Running a test or build: billing-fix") || !strings.Contains(note, "no session to sleep") || strings.Contains(note, "Busy") {
 		t.Fatalf("warning = %q", note)
 	}
 	if h.status("billing-fix").Asleep {
@@ -368,5 +369,84 @@ func TestSleepSettingParses(t *testing.T) {
 	}
 	if !sessions.MemoryGuardOn(st) {
 		t.Fatal("the memory guard is off by default")
+	}
+}
+
+func TestTheMemoryGuardWarnsOncePerStretchOfPressureEvenWhenTheReadingFlickers(t *testing.T) {
+	var level atomic.Int32
+	level.Store(pty.PressureWarning)
+	h := sleepHarness(t, func(int) bool { return true }, func() int { return int(level.Load()) })
+	h.svc.SetGuardCalmForTest(300 * time.Millisecond)
+	w := h.workspace("Acme")
+	h.sleepAfter(0)
+	h.startedCard(w, "billing-fix")
+	time.Sleep(300 * time.Millisecond)
+
+	if res := h.svc.GuardTick(); !res.Warn {
+		t.Fatalf("guard = %+v, want the first warning", res)
+	}
+	// macOS's reading dips to normal for a moment and comes back: the same stretch, no new warning.
+	for i := 0; i < 5; i++ {
+		level.Store(pty.PressureNormal)
+		h.svc.GuardTick()
+		level.Store(pty.PressureWarning)
+		if res := h.svc.GuardTick(); res.Warn {
+			t.Fatalf("the guard warned again after a brief dip (round %d)", i)
+		}
+	}
+	// An unknown reading does not end the stretch either.
+	level.Store(0)
+	h.svc.GuardTick()
+	level.Store(pty.PressureWarning)
+	if res := h.svc.GuardTick(); res.Warn {
+		t.Fatal("an unknown reading ended the stretch of pressure")
+	}
+	// Calm for the whole calm period ends it: the next pressure warns again.
+	level.Store(pty.PressureNormal)
+	h.svc.GuardTick()
+	time.Sleep(350 * time.Millisecond)
+	h.svc.GuardTick()
+	level.Store(pty.PressureWarning)
+	if res := h.svc.GuardTick(); !res.Warn {
+		t.Fatal("a new stretch of pressure after a calm period did not warn")
+	}
+}
+
+func TestTheMemoryGuardSleepsAnIdleSessionAtClaudesRealPrompt(t *testing.T) {
+	// The fake claude draws the prompt as Claude Code 2.1.33x does, "❯" and a no-break space.
+	// v0.2.44 read it as "not at Claude's prompt", so no idle session ever slept.
+	h := sleepHarness(t, idleChildren, func() int { return pty.PressureWarning })
+	w := h.workspace("Acme")
+	h.sleepAfter(0)
+	h.startedCard(w, "phonon")
+	time.Sleep(300 * time.Millisecond)
+	for _, sl := range h.svc.Sleepers(false) {
+		if sl.Blocker != "" {
+			t.Fatalf("%s is kept awake: %s", sl.Card.Nick, sl.Blocker)
+		}
+	}
+	res := h.svc.GuardTick()
+	if len(res.Slept) != 1 || res.Warn {
+		t.Fatalf("guard = %+v, want phonon asleep and no warning", res)
+	}
+	if !h.status("phonon").Asleep {
+		t.Fatal("phonon is not asleep")
+	}
+}
+
+func TestTheGuardNoticeGroupsSessionsByWhatKeepsThemAwake(t *testing.T) {
+	res := sessions.GuardResult{Level: pty.PressureWarning, Warn: true}
+	for _, c := range []struct{ nick, why string }{
+		{"billing-fix", "it is working"},
+		{"invoice-sync", "it has a question waiting for an answer"},
+		{"api-timeouts", "it is working"},
+		{"phonon", "it is not at Claude's prompt (a dialog or menu may be open)"},
+	} {
+		res.Awake = append(res.Awake, sessions.Sleeper{Session: domain.Session{WorkspaceID: "w1"}, Card: domain.Card{Nick: c.nick}, Blocker: c.why})
+	}
+	got := sessions.GuardNotices(res)["w1"]
+	want := "Working: billing-fix, api-timeouts; Waiting for an answer: invoice-sync; Not at Claude's prompt (a dialog or menu may be open): phonon."
+	if !strings.Contains(got, want) || strings.Contains(got, "busy") {
+		t.Fatalf("notice = %q, want it to contain %q", got, want)
 	}
 }

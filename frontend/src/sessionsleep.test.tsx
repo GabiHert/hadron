@@ -78,6 +78,6 @@ describe("Settings → General: memory", () => {
     expect(await guardBox()).toBeChecked();
     await userEvent.click(await guardBox());
     await waitFor(() => expect(mocks.settings_update).toHaveBeenCalledWith({ values: { [SETTING_MEMORY_GUARD]: false } }));
-    expect(screen.getByText(/never stops a working session: if every session is busy, it only warns/)).toBeInTheDocument();
+    expect(screen.getByText(/never stops a working session: if it can put none to sleep, it warns once and says what keeps each awake/)).toBeInTheDocument();
   });
 });

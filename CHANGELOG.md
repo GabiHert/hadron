@@ -7,6 +7,10 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Fixed
+- Idle sessions sleep again. Claude Code now draws its empty prompt with a no-break space, and Hadron read every idle session as "not at Claude's prompt", so neither the idle sleeper nor the memory guard could put one to sleep. The same check also lets a woken session get its message and a restored session get its "continue" nudge.
+- The memory guard's "could put no session to sleep" warning shows once per stretch of memory pressure instead of every few minutes, and lists what keeps each session awake (working, waiting for an answer, running a test or build) instead of calling them all busy.
+
 ## [0.2.44] - 2026-11-24
 
 ### Fixed

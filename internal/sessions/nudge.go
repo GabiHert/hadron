@@ -32,7 +32,7 @@ func nudgeProbe(text string) string {
 // line is the box.
 func pendingInBox(screen, probe string) bool {
 	last := ""
-	for _, line := range strings.Split(screen, "\n") {
+	for _, line := range strings.Split(plainSpaces(screen), "\n") {
 		if inputBox.MatchString(line) {
 			last = line
 		}

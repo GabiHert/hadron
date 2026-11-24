@@ -132,7 +132,7 @@ export function GeneralTab({ toast, onTutorial }: { toast: (msg: string) => void
         <span>Sleep idle sessions when the Mac runs short of memory</span>
       </label>
       <p className="hint">
-        When macOS reports memory pressure, Hadron puts the longest-idle sessions to sleep, one at a time, until it eases, and says which in the planner chat. It never stops a working session: if every session is busy, it only warns.
+        When macOS reports memory pressure, Hadron puts the longest-idle sessions to sleep, one at a time, until it eases, and says which in the planner chat. It never stops a working session: if it can put none to sleep, it warns once and says what keeps each awake.
       </p>
       {onTutorial ? (
         <>
