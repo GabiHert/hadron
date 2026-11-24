@@ -125,14 +125,14 @@ export function GeneralTab({ toast, onTutorial }: { toast: (msg: string) => void
         </select>
       </label>
       <p className="hint">
-        A sleeping session's claude process is stopped to give its memory back; the card says asleep. Any message to it (from the planner, an answer, a key in its Terminal) wakes it first by resuming the same conversation. A session that is working, has a question open, or has a test or build still running under it stays awake. The planner never sleeps.
+        A sleeping session's claude process is stopped to give its memory back; the card says asleep. Any message to it (from the planner, an answer, a key in its Terminal) wakes it first by resuming the same conversation. A session that is working, has a question open, has a test or build still running under it, or still owes work (a background shell or agent, a scheduled prompt, a /loop wakeup) stays awake. Hadron never sleeps on its own the card open in the card panel or a session typed into in the last 15 minutes. The planner never sleeps.
       </p>
       <label className="inline">
         <input type="checkbox" aria-label="Sleep idle sessions when the Mac runs short of memory" checked={memGuard} onChange={(e) => void toggleMemGuard(e.target.checked)} />
         <span>Sleep idle sessions when the Mac runs short of memory</span>
       </label>
       <p className="hint">
-        When macOS reports memory pressure, Hadron puts the longest-idle sessions to sleep, one at a time, until it eases, and says which in the planner chat. It never stops a working session: if it can put none to sleep, it warns once and says what keeps each awake.
+        When macOS reports memory pressure, Hadron puts sessions idle for at least 30 minutes to sleep, Done and Backlog cards first, then the longest idle, one at a time, until it eases, and says which in the planner chat. It never stops a working session: if it can put none to sleep, it warns once and says what keeps each awake.
       </p>
       {onTutorial ? (
         <>

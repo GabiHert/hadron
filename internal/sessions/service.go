@@ -81,6 +81,15 @@ type Config struct {
 	GuardMinIdle time.Duration
 	// GuardCalm overrides DefaultGuardCalm. Tests shorten it.
 	GuardCalm time.Duration
+	// InputQuiet overrides DefaultInputQuiet. Tests shorten it.
+	InputQuiet time.Duration
+	// Shown returns the card open in the app's card panel (its workspace and id), which never
+	// sleeps on its own. Nil means none.
+	Shown func() (workspaceID, cardID string)
+	// ClaudeShells overrides the count of Bash tool shells under a session. Tests set it.
+	ClaudeShells func(pid int) int
+	// ClaudeConfigDir overrides where Claude Code keeps its transcripts (ClaudeConfigDir()).
+	ClaudeConfigDir string
 	// MenuHold is how long the menu watcher leaves a session alone after Hadron answered its menu,
 	// so the answered question is recorded before the watcher could call it answered in the
 	// Terminal. Zero means DefaultMenuHold.

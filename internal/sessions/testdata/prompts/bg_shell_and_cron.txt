@@ -1,0 +1,29 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+⏺ Started sleep 1500 in the background and scheduled "say hi" for 7:56 PM.
+
+✻ Sautéed for 14s · done 7:31 PM · 1 shell still running
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  Footer test with background sleep
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 · ~/Documents/acme
+  ⏵⏵ auto mode on · 2 background tasks · ← 5 agents · ↓ to manage

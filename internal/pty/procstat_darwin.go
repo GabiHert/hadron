@@ -20,6 +20,7 @@ static long long hadron_proc_cpu(int pid) {
 import "C"
 
 import (
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -72,4 +73,33 @@ func MemoryPressure() int {
 		return 0
 	}
 	return int(v)
+}
+
+// ProcessArgs is a process's command line, its arguments joined by spaces, or "" when it cannot be
+// read (the process is gone or belongs to another user).
+func ProcessArgs(pid int) string {
+	b, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil || len(b) < 4 {
+		return ""
+	}
+	argc := int(b[0]) | int(b[1])<<8 | int(b[2])<<16 | int(b[3])<<24
+	b = b[4:]
+	// The executable path comes first, then NUL padding, then argc arguments.
+	i := 0
+	for i < len(b) && b[i] != 0 {
+		i++
+	}
+	for i < len(b) && b[i] == 0 {
+		i++
+	}
+	var args []string
+	for len(args) < argc && i < len(b) {
+		j := i
+		for j < len(b) && b[j] != 0 {
+			j++
+		}
+		args = append(args, string(b[i:j]))
+		i = j + 1
+	}
+	return strings.Join(args, " ")
 }

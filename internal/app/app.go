@@ -86,6 +86,15 @@ func New(st *store.Store) *App {
 			a.emit(actions.EventChanged, actions.ChangedEvent{WorkspaceID: workspaceID, Entities: entities})
 		},
 		OnData: a.feeds.add,
+		// The card open in the card panel never sleeps on its own.
+		Shown: func() (string, string) {
+			// a.notes is set below, before the sleep timer starts.
+			if a.notes != nil {
+				p := a.notes.Presence()
+				return p.WorkspaceID, p.CardID
+			}
+			return "", ""
+		},
 		MCPPort: func() int {
 			if a.mcp == nil {
 				return 0

@@ -25,6 +25,7 @@ func sleepHarness(t *testing.T, busy func(int) bool, pressure func() int, extra 
 		c.Pressure = pressure
 		c.GuardSettle = 10 * time.Millisecond
 		c.GuardMinIdle = 200 * time.Millisecond
+		c.InputQuiet = 200 * time.Millisecond
 	}, extra...)
 }
 

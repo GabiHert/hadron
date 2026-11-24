@@ -151,6 +151,13 @@ func (l *Logger) Log(level, msg string, kv ...any) {
 	if rank[level] < rank[Error] && !l.debug.Load() {
 		return
 	}
+	if b := l.line(level, msg, kv); b != nil {
+		l.write(b)
+	}
+}
+
+// line encodes one log line, or nil.
+func (l *Logger) line(level, msg string, kv []any) []byte {
 	entry := map[string]any{"time": l.now().UTC().Format(time.RFC3339Nano), "level": level, "msg": cut(msg)}
 	for k, v := range fields(kv) {
 		if k != "time" && k != "level" && k != "msg" {
@@ -159,9 +166,20 @@ func (l *Logger) Log(level, msg string, kv ...any) {
 	}
 	b, err := json.Marshal(entry)
 	if err != nil {
+		return nil
+	}
+	return append(b, '\n')
+}
+
+// Event writes an info line whether or not debug logging is on: something the user may later ask
+// about, such as a session put to sleep.
+func (l *Logger) Event(msg string, kv ...any) {
+	if l == nil {
 		return
 	}
-	l.write(append(b, '\n'))
+	if b := l.line(Info, msg, kv); b != nil {
+		l.write(b)
+	}
 }
 
 // Debug, Info, Warn and Error write a line at that level.

@@ -10,6 +10,7 @@ for its "What's new" window.
 ### Fixed
 - Idle sessions sleep again. Claude Code now draws its empty prompt with a no-break space, and Hadron read every idle session as "not at Claude's prompt", so neither the idle sleeper nor the memory guard could put one to sleep. The same check also lets a woken session get its message and a restored session get its "continue" nudge.
 - The memory guard's "could put no session to sleep" warning shows once per stretch of memory pressure instead of every few minutes, and lists what keeps each session awake (working, waiting for an answer, running a test or build) instead of calling them all busy.
+- Hadron no longer puts sessions you are using to sleep. The memory guard took any session quiet for two minutes. Now neither the guard nor the idle timer touches the card open in the card panel, a session typed into in the last 15 minutes, or one that still owes work stopping claude would kill: a background shell or agent, a scheduled prompt or a /loop wakeup. The guard waits for 30 minutes of quiet and takes Done and Backlog cards first. Every sleep is written to Hadron's log with what triggered it, even with debug logging off.
 
 ## [0.2.44] - 2026-11-24
 
