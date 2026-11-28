@@ -19,20 +19,20 @@ const maxPromptBytes = 64 * 1024
 // PromptKindIn is the input of prompt_get and prompt_reset.
 type PromptKindIn struct {
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
-	Kind        string `json:"kind" jsonschema:"planner, session, handoff or handoff_planner"`
+	Kind        string `json:"kind" jsonschema:"planner, session, handoff, handoff_planner, footer_session or footer_planner"`
 }
 
 // PromptSetIn is the input of prompt_set.
 type PromptSetIn struct {
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
-	Kind        string `json:"kind" jsonschema:"planner, session, handoff or handoff_planner"`
+	Kind        string `json:"kind" jsonschema:"planner, session, handoff, handoff_planner, footer_session or footer_planner"`
 	Template    string `json:"template" jsonschema:"the prompt text; {{workspace.name}}, {{columns}} and the other variables are filled in when a session starts"`
 }
 
 // PromptRenderIn is the input of prompt_render.
 type PromptRenderIn struct {
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
-	Kind        string `json:"kind" jsonschema:"planner, session, handoff or handoff_planner"`
+	Kind        string `json:"kind" jsonschema:"planner, session, handoff, handoff_planner, footer_session or footer_planner"`
 	Card        string `json:"card,omitempty" jsonschema:"render as this card's session sees it (id, nickname or key); default is a sample card for the session prompt"`
 	Template    string `json:"template,omitempty" jsonschema:"render this text instead of the saved one, to preview an edit"`
 }
@@ -55,7 +55,7 @@ type PromptOut struct {
 // PromptLayersIn is the input of prompt_layers_get.
 type PromptLayersIn struct {
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
-	Kind        string `json:"kind" jsonschema:"planner, session, handoff or handoff_planner"`
+	Kind        string `json:"kind" jsonschema:"planner, session, handoff, handoff_planner, footer_session or footer_planner"`
 	Card        string `json:"card,omitempty" jsonschema:"show the layers as this card's session gets them (id, nickname or key); default is a sample card"`
 }
 
@@ -149,7 +149,8 @@ func registerPrompts(r *Registry) {
 			if err != nil {
 				return PromptOut{}, err
 			}
-			if strings.TrimSpace(in.Template) == "" {
+			// A blank reply footer is how it is turned off; any other blank prompt is a mistake.
+			if strings.TrimSpace(in.Template) == "" && !prompts.IsFooter(in.Kind) {
 				return PromptOut{}, errors.New("the template is empty. To go back to the default, call prompt_reset")
 			}
 			if len(in.Template) > maxPromptBytes {

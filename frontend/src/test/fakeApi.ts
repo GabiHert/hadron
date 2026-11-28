@@ -110,6 +110,8 @@ const defaultPrompts = (): Record<PromptKind, PromptInfo> => ({
   session: { kind: "session", template: "", default: "", core: "Core harness for {{workspace.name}}", core_version: 3, custom: false, variables: ["workspace.name", "columns", "card.nick"], unknown: [] },
   handoff: { kind: "handoff", template: "Continue {{card.nick}} in {{workspace.name}}.", default: "Continue {{card.nick}} in {{workspace.name}}.", core: "", core_version: 3, custom: false, variables: ["card.nick", "workspace.name"], unknown: [] },
   handoff_planner: { kind: "handoff_planner", template: "Continue as the planner of {{workspace.name}}.", default: "Continue as the planner of {{workspace.name}}.", core: "", core_version: 3, custom: false, variables: ["workspace.name"], unknown: [] },
+  footer_session: { kind: "footer_session", template: "(Hadron: reply with card_report, ask with question_ask; the user reads the card chat, not this terminal.)", default: "(Hadron: reply with card_report, ask with question_ask; the user reads the card chat, not this terminal.)", core: "", core_version: 3, custom: false, variables: ["channel"], unknown: [] },
+  footer_planner: { kind: "footer_planner", template: "(Hadron: reply with chat_post on channel {{channel}}; the user reads the chat, not this terminal.)", default: "(Hadron: reply with chat_post on channel {{channel}}; the user reads the chat, not this terminal.)", core: "", core_version: 3, custom: false, variables: ["channel"], unknown: [] },
 });
 
 export const dashBlock = (id: string, over: Partial<BlockView> = {}): BlockView => ({

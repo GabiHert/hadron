@@ -33,21 +33,29 @@ const KINDS: { kind: PromptKind; label: string }[] = [
   { kind: "session", label: "Session" },
   { kind: "handoff", label: "Handoff (adopted session)" },
   { kind: "handoff_planner", label: "Handoff (adopted planner)" },
+  { kind: "footer_session", label: "Session reply footer" },
+  { kind: "footer_planner", label: "Planner reply footer" },
 ];
 const usesCard = (kind: PromptKind) => kind === "session" || kind === "handoff";
+/** A reply footer may be saved blank: that turns it off. */
+const isFooter = (kind: PromptKind) => kind === "footer_session" || kind === "footer_planner";
 const KIND_HINT: Record<PromptKind, string> = {
   planner: "The system prompt the planner starts with. It tells the planner it runs inside Hadron, how to route chat, and what it may do on its own.",
   session: "The system prompt every card session starts with. It tells the session it runs inside Hadron, that the planner is its only channel to you, and how to report.",
   handoff: "Typed once into a conversation you bring in with Bring in a session, after it resumes.",
   handoff_planner: "Typed once into a conversation you adopt as the planner, after it resumes.",
+  footer_session: "One line Hadron adds under every message it types into a card's session (relayed chat, answers, session_send), so where to answer survives a compaction. A blank footer turns it off.",
+  footer_planner: "One line Hadron adds under every line it types into the planner. {{channel}} is the chat the line came from. A blank footer turns it off.",
 };
 const EFFECT_HINT: Record<PromptKind, string> = {
   planner: "Takes effect when the planner restarts.",
   session: "Takes effect for sessions started after you save.",
   handoff: "Takes effect for sessions you bring in after you save.",
   handoff_planner: "Takes effect for planner conversations you adopt after you save.",
+  footer_session: "Takes effect with the next message, in running sessions too.",
+  footer_planner: "Takes effect with the next line, in a running planner too.",
 };
-const RECEIVER: Record<PromptKind, string> = { planner: "the planner", session: "a new session", handoff: "an adopted session", handoff_planner: "an adopted planner" };
+const RECEIVER: Record<PromptKind, string> = { planner: "the planner", session: "a new session", handoff: "an adopted session", handoff_planner: "an adopted planner", footer_session: "a card's session", footer_planner: "the planner" };
 
 /** Settings → Harness: the Planner / Sessions switch, variable chips, the template editor, Save, Reset to default and the live preview. */
 export function PromptsTab({ board }: { board: Board }) {
@@ -166,7 +174,7 @@ export function PromptsTab({ board }: { board: Board }) {
         </div>
       ) : null}
       <div className="inline">
-        <button className="btn pri" disabled={!dirty || busy || !draft.trim()} onClick={() => void save()}>
+        <button className="btn pri" disabled={!dirty || busy || (!draft.trim() && !isFooter(kind))} onClick={() => void save()}>
           Save
         </button>
         <button className="btn" disabled={!custom || busy} onClick={() => void reset()}>

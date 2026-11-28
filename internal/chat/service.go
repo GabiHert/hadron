@@ -38,7 +38,7 @@ func (p SessionsPlanner) Type(st *store.Store, workspaceID, line string) error {
 	if err != nil || t.Live == nil {
 		return errors.New("the planner is not running")
 	}
-	return t.Live.Send(line, true)
+	return t.Live.Send(p.Sessions.WithPlannerFooter(workspaceID, line), true)
 }
 
 // Service types tagged lines into planners. Lines go through one queue, so they reach the planner

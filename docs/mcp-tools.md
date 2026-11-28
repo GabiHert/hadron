@@ -1572,7 +1572,7 @@ Read the planner or session prompt of a workspace: the template in effect, the d
 | Argument | Type | Required | What it is |
 |---|---|---|---|
 | `workspace_id` | string | no | the workspace; defaults to the active one |
-| `kind` | string | yes | planner, session, handoff or handoff_planner |
+| `kind` | string | yes | planner, session, handoff, handoff_planner, footer_session or footer_planner |
 
 ### `prompt_layers_get`
 
@@ -1583,7 +1583,7 @@ Show every layer of a session's prompt, in the order they are composed: the core
 | Argument | Type | Required | What it is |
 |---|---|---|---|
 | `workspace_id` | string | no | the workspace; defaults to the active one |
-| `kind` | string | yes | planner, session, handoff or handoff_planner |
+| `kind` | string | yes | planner, session, handoff, handoff_planner, footer_session or footer_planner |
 | `card` | string | no | show the layers as this card's session gets them (id, nickname or key); default is a sample card |
 
 ### `prompt_render`
@@ -1595,7 +1595,7 @@ Show a prompt as a session would receive it, with the workspace's columns, rules
 | Argument | Type | Required | What it is |
 |---|---|---|---|
 | `workspace_id` | string | no | the workspace; defaults to the active one |
-| `kind` | string | yes | planner, session, handoff or handoff_planner |
+| `kind` | string | yes | planner, session, handoff, handoff_planner, footer_session or footer_planner |
 | `card` | string | no | render as this card's session sees it (id, nickname or key); default is a sample card for the session prompt |
 | `template` | string | no | render this text instead of the saved one, to preview an edit |
 
@@ -1608,7 +1608,7 @@ Go back to Hadron's default planner or session prompt.
 | Argument | Type | Required | What it is |
 |---|---|---|---|
 | `workspace_id` | string | no | the workspace; defaults to the active one |
-| `kind` | string | yes | planner, session, handoff or handoff_planner |
+| `kind` | string | yes | planner, session, handoff, handoff_planner, footer_session or footer_planner |
 
 ### `prompt_set`
 
@@ -1619,7 +1619,7 @@ Replace the planner or session prompt of a workspace. It applies to sessions tha
 | Argument | Type | Required | What it is |
 |---|---|---|---|
 | `workspace_id` | string | no | the workspace; defaults to the active one |
-| `kind` | string | yes | planner, session, handoff or handoff_planner |
+| `kind` | string | yes | planner, session, handoff, handoff_planner, footer_session or footer_planner |
 | `template` | string | yes | the prompt text; {{workspace.name}}, {{columns}} and the other variables are filled in when a session starts |
 
 ## question

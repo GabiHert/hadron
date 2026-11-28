@@ -95,6 +95,23 @@ describe("Settings → Harness", () => {
     expect(screen.getByText("Hadron default")).toBeInTheDocument();
   });
 
+  it("edits the reply footers, and saves a blank one to turn it off", async () => {
+    const user = await openPrompts();
+    await user.click(screen.getByRole("tab", { name: "Session reply footer" }));
+    const field = screen.getByRole("textbox", { name: "Template" });
+    await waitFor(() => expect(field).toHaveValue("(Hadron: reply with card_report, ask with question_ask; the user reads the card chat, not this terminal.)"));
+    expect(mocks.prompt_get).toHaveBeenLastCalledWith({ workspace_id: "w1", kind: "footer_session" });
+    expect(screen.getByText(/One line Hadron adds under every message it types into a card's session/)).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, " ");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.prompt_set).toHaveBeenCalledWith({ workspace_id: "w1", kind: "footer_session", template: " " }));
+
+    await user.click(screen.getByRole("tab", { name: "Planner reply footer" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Template" })).toHaveValue("(Hadron: reply with chat_post on channel {{channel}}; the user reads the chat, not this terminal.)"));
+    expect(screen.getByText(/\{\{channel\}\} is the chat the line came from/)).toBeInTheDocument();
+  });
+
   it("has a planner handoff tab", async () => {
     const user = await openPrompts();
     await user.click(screen.getByRole("tab", { name: "Handoff (adopted planner)" }));

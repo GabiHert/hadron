@@ -7,6 +7,9 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Added
+- Every message Hadron types into a card's session now ends with a one-line reminder of where to answer: "(Hadron: reply with card_report, ask with question_ask; the user reads the card chat, not this terminal.)". Lines typed into the planner end with the channel to reply on, such as "(Hadron: reply with chat_post on channel card:ACME-508; …)". This keeps replies in the chat after a session compacts. Both lines can be edited in Settings → Harness, and a blank one turns them off. Keys, text sent without Enter, menu answers and slash commands get no footer, and it is never added twice.
+
 ## [0.2.48] - 2026-11-28
 
 ### Fixed

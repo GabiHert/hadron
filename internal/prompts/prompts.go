@@ -16,7 +16,7 @@ import (
 
 // CoreVersion is bumped whenever the core prompts or guide topics change in a way a user should
 // know about. It is shown in Settings → Harness.
-const CoreVersion = 3
+const CoreVersion = 4
 
 // Kinds of prompt.
 const (
@@ -26,10 +26,18 @@ const (
 	KindHandoff = "handoff"
 	// KindHandoffPlanner is typed into an adopted planner conversation once it resumes.
 	KindHandoffPlanner = "handoff_planner"
+	// KindFooterSession is the line Hadron adds under every message it types into a card's session,
+	// so where to answer survives a compaction or a long session.
+	KindFooterSession = "footer_session"
+	// KindFooterPlanner is the same line for the planner; {{channel}} is the channel to reply on.
+	KindFooterPlanner = "footer_planner"
 )
 
 // Kinds lists every prompt kind.
-var Kinds = []string{KindPlanner, KindSession, KindHandoff, KindHandoffPlanner}
+var Kinds = []string{KindPlanner, KindSession, KindHandoff, KindHandoffPlanner, KindFooterSession, KindFooterPlanner}
+
+// IsFooter says whether a kind is a reply footer: one line, rendered with {{channel}} only.
+func IsFooter(kind string) bool { return kind == KindFooterSession || kind == KindFooterPlanner }
 
 // UsesCard says whether a kind is written for a card, so its preview needs a sample card.
 func UsesCard(kind string) bool { return kind == KindSession || kind == KindHandoff }
@@ -49,8 +57,14 @@ var defaultHandoff string
 //go:embed default_handoff_planner.md
 var defaultHandoffPlanner string
 
+//go:embed default_footer_session.md
+var defaultFooterSession string
+
+//go:embed default_footer_planner.md
+var defaultFooterPlanner string
+
 // Variables are the names a template may use.
-var Variables = []string{"workspace.name", "workspace.root", "columns", "integrations", "rules", "policy", "card.nick", "card.key", "card.links"}
+var Variables = []string{"workspace.name", "workspace.root", "columns", "integrations", "rules", "policy", "card.nick", "card.key", "card.links", "channel"}
 
 // Core returns the built-in harness prompt of a kind: the planner and session kinds have one, the
 // handoff kinds do not. It is never stored and never edited.
@@ -166,6 +180,10 @@ func Default(kind string) string {
 		return defaultHandoff
 	case KindHandoffPlanner:
 		return defaultHandoffPlanner
+	case KindFooterSession:
+		return strings.TrimRight(defaultFooterSession, "\n")
+	case KindFooterPlanner:
+		return strings.TrimRight(defaultFooterPlanner, "\n")
 	}
 	return ""
 }
