@@ -7,6 +7,8 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+## [0.2.48] - 2026-11-28
+
 ### Fixed
 - A quick ⌘Q tap no longer closes Hadron. The "Hold ⌘Q to quit" hint showed, then Hadron crashed (it looked like a quit, and the running sessions restarted on the next launch). Now a tap only shows the hint, holding ⌘Q quits, and Quit from the menu or the Dock asks first. The guard can also no longer stay open after a quit that did not happen or a cancelled logout. Every quit decision is written to Hadron's log, and a crash leaves its report in logs/crash.log.
 
