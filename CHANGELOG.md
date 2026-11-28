@@ -7,6 +7,9 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Fixed
+- The board scrolls left and right again with the pointer over a full column: a sideways trackpad swipe or shift and the mouse wheel moves the board, a diagonal swipe moves both the board and the column, and up and down still scrolls the column.
+
 ## [0.2.45] - 2026-11-28
 
 ### Fixed

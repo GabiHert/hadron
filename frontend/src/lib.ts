@@ -58,6 +58,37 @@ export function cardFolder(cwd: string | undefined, root: string | undefined): s
 }
 
 /** How near a list's top or bottom edge (px) a drag scrolls it, and the most it scrolls per dragover. */
+/**
+ * wheelPixels is a wheel event's movement in pixels, sideways (dx) and up and down (dy). Shift with
+ * a plain mouse wheel scrolls sideways, as everywhere on macOS.
+ */
+export function wheelPixels(e: WheelEvent, page = 600): { dx: number; dy: number } {
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page : 1;
+  let dx = e.deltaX * unit;
+  let dy = e.deltaY * unit;
+  if (e.shiftKey && dx === 0) [dx, dy] = [dy, 0];
+  return { dx, dy };
+}
+
+/**
+ * routeWheel splits a wheel gesture over a column's card list: the list takes only the up and down
+ * part and the board (cols, which scrolls sideways) takes the sideways part. Left alone, WebKit hands
+ * the whole gesture to the list it starts over, which cannot scroll sideways, so the board never
+ * moved. A purely vertical gesture is left to the browser and keeps its native feel. It returns
+ * whether it took the event.
+ */
+export function routeWheel(e: WheelEvent, cols: HTMLElement): boolean {
+  if (e.ctrlKey) return false; // a pinch zooms
+  const list = (e.target as Element | null)?.closest?.(".clist") as HTMLElement | null;
+  if (!list || !cols.contains(list)) return false;
+  const { dx, dy } = wheelPixels(e, list.clientHeight);
+  if (dx === 0) return false;
+  e.preventDefault();
+  cols.scrollLeft += dx;
+  if (dy !== 0) list.scrollTop += dy;
+  return true;
+}
+
 export const EDGE_ZONE = 48;
 const EDGE_STEP = 18;
 

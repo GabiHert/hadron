@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import type { Card, Column, Question } from "../api";
-import { ROLES, edgeScroll, short } from "../lib";
+import { ROLES, edgeScroll, routeWheel, short } from "../lib";
 import { effectiveModel } from "../state/useBoard";
 import type { Board as BoardState } from "../state/useBoard";
 import { useFilters } from "../state/useFilters";
@@ -47,6 +47,17 @@ export function Board({ board, onNewSession, onNewWorkspace }: Props) {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  // Sideways wheel and trackpad movement over a column reaches the board. The listener is native and
+  // not passive, so it can take the gesture from the column list (React's wheel handler is passive).
+  const wheelOff = useRef<(() => void) | null>(null);
+  const colsRef = useCallback((el: HTMLDivElement | null) => {
+    wheelOff.current?.();
+    wheelOff.current = null;
+    if (!el) return;
+    const on = (e: WheelEvent) => void routeWheel(e, el);
+    el.addEventListener("wheel", on, { passive: false });
+    wheelOff.current = () => el.removeEventListener("wheel", on);
+  }, []);
 
   if (!ws) {
     if (board.loadError)
@@ -105,7 +116,7 @@ export function Board({ board, onNewSession, onNewWorkspace }: Props) {
         </div>
         <FilterBar board={board} filters={filters} />
       </div>
-      <div className="cols">
+      <div className="cols" ref={colsRef} data-testid="cols">
         {columns.map((col, ci) => (
           <ColumnView
             key={col.id}

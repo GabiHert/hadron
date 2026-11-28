@@ -795,7 +795,8 @@ html,body,#root,.win{overflow:clip}
 /* A card keeps its natural height: clipping the face (overflow:hidden) drops a flex item's minimum
    height to zero, so a full column squeezed its cards instead of scrolling. The list scrolls instead. */
 .clist>*,.grpl>*{flex:none}
-.clist{overscroll-behavior:contain}
+/* Up and down stays in the list; sideways chains to the board (cols), which scrolls left and right. */
+.clist{overscroll-behavior-x:auto;overscroll-behavior-y:contain}
 .card>*{min-width:0;max-width:100%}
 .card .l1>.key{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card .l1>.pill,.card .l1>.dot{flex:none}
