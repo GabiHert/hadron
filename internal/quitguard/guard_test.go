@@ -1,6 +1,8 @@
 package quitguard
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -164,5 +166,124 @@ func TestNilEnabledMeansOn(t *testing.T) {
 	g := &Guard{}
 	if !g.BeforeClose() {
 		t.Fatal("the guard is on by default")
+	}
+}
+
+// A quit the guard let through but that did not end Hadron (a slow or failed Quit, an updater that
+// gave up) left the guard open for the rest of the run: every later ⌘Q quit with no hold.
+func TestAnAllowedQuitThatDidNotHappenDoesNotOpenTheGuardForGood(t *testing.T) {
+	now := time.Date(2026, 11, 28, 21, 0, 0, 0, time.UTC)
+	g, r := newGuard(on(), 40*time.Millisecond)
+	g.Now = func() time.Time { return now }
+	g.Quit = func() {} // the quit never ends the process
+	g.QuitNow()
+	if g.BeforeClose() {
+		t.Fatal("right after an allowed quit, a quit should pass")
+	}
+	now = now.Add(AllowFor + time.Second)
+	if !g.KeyDown() {
+		t.Fatal("⌘Q passed without a hold long after the allowed quit")
+	}
+	g.KeyUp()
+	if !g.BeforeClose() {
+		t.Fatal("a menu quit passed without asking long after the allowed quit")
+	}
+	waitFor(t, "the confirmation", func() bool { return r.has(EventConfirm) })
+}
+
+// A tap whose key-up never reached Hadron used to quit when the hold ran out: with ⌘ up at the end
+// of the hold, it is a tap.
+func TestAHoldEndingWithCommandUpDoesNotQuit(t *testing.T) {
+	g, r := newGuard(on(), 40*time.Millisecond)
+	g.CommandDown = func() bool { return false }
+	if !g.KeyDown() {
+		t.Fatal("the guard should take ⌘Q")
+	}
+	waitFor(t, "the hold to end", func() bool { return r.has(EventHold + ":cancel") })
+	time.Sleep(30 * time.Millisecond)
+	if r.quits.Load() != 0 {
+		t.Fatal("a hold that ended with ⌘ up quit Hadron")
+	}
+	if g.Holding() {
+		t.Fatal("still holding after the hold ended")
+	}
+	// Held for real, it quits.
+	g.CommandDown = func() bool { return true }
+	g.KeyDown()
+	waitFor(t, "the quit", func() bool { return r.quits.Load() == 1 })
+}
+
+func TestEveryQuitDecisionIsLogged(t *testing.T) {
+	var mu sync.Mutex
+	var lines []string
+	g, r := newGuard(on(), 30*time.Millisecond)
+	g.Log = func(msg string, kv ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		s := msg
+		for _, v := range kv {
+			s += " " + fmt.Sprint(v)
+		}
+		lines = append(lines, s)
+	}
+	g.KeyDown()
+	g.KeyUp()
+	g.BeforeClose()
+	g.KeyDown()
+	waitFor(t, "the quit", func() bool { return r.quits.Load() == 1 })
+	mu.Lock()
+	got := strings.Join(lines, "\n")
+	mu.Unlock()
+	for _, want := range []string{"quit hold starts", "quit hold cancelled why let go early", "quit asks path menu, Dock or app", "quit hold done", "quit passes path menu, Dock or app why allowed"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("log lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+// KeyDown and KeyUp run on macOS's main thread inside its key monitor. Wails' ExecJS (behind Emit)
+// over-releases its script when called there, and a quick ⌘Q tap crashed Hadron: the hint showed,
+// then the app died (SIGSEGV in _Block_object_dispose). The guard must never call the window on
+// the caller's thread, and its events must still arrive in order.
+func TestTheKeyHandlersNeverCallTheWindowOnTheirOwnThread(t *testing.T) {
+	gate := make(chan struct{})
+	var mu sync.Mutex
+	var order []string
+	g := &Guard{
+		Hold: 50 * time.Millisecond,
+		Show: func() { <-gate },
+		Emit: func(event string, payload any) {
+			<-gate
+			mu.Lock()
+			defer mu.Unlock()
+			if h, ok := payload.(HoldEvent); ok {
+				event += ":" + h.State
+			}
+			order = append(order, event)
+		},
+		Quit: func() {},
+	}
+	returned := make(chan struct{})
+	go func() {
+		g.KeyDown()
+		g.KeyUp()
+		g.BeforeClose()
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a key handler waited on the window: it called Emit or Show on its own thread")
+	}
+	close(gate)
+	waitFor(t, "the events", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(order) == 3
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(order, ",") != EventHold+":start,"+EventHold+":cancel,"+EventConfirm {
+		t.Fatalf("events out of order: %v", order)
 	}
 }
