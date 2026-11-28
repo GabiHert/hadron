@@ -728,7 +728,9 @@ label.tbtn input{margin:0;accent-color:var(--tb)}
 @media (prefers-reduced-motion:reduce){.quithold,.quithold.tap{animation:none}.quithold.tap{animation:quithold-out .01s linear 1.6s forwards}}
 
 /* The workspace tab menu: compact, under its tab; the archived workspaces in their own section. */
-.wstabmenu{width:max-content;max-width:min(280px,calc(100vw - 16px))}
+.wstabmenu{width:max-content;max-width:min(280px,calc(100vw - 16px));z-index:1000}
+/* Tab labels are controls, not text: a right-click or a double click must not select the name. */
+.wsbar,.wsbar .ws{-webkit-user-select:none;user-select:none}
 .wmenu-group{display:flex;flex-direction:column;border-top:1px solid var(--border);margin-top:4px;padding-top:4px}
 .wmenu-label{padding:3px 9px 2px;font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--fg3)}
 /* Nothing may scroll the window or the top bar sideways (a focused field at the edge used to drag

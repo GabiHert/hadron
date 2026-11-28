@@ -7,6 +7,9 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Fixed
+- Right-clicking a workspace tab opens its full menu (rename, move, archive or delete, restore) as a proper menu under the tab, kept inside the window. It no longer shows as a cut-off box over the panel below. Esc, a click outside or resizing the window closes it, and the tab's name is no longer selected.
+
 ## [0.2.46] - 2026-11-28
 
 ### Fixed
