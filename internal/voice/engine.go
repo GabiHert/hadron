@@ -244,3 +244,29 @@ func WAVDuration(b []byte) (time.Duration, error) {
 	}
 	return 0, errors.New("no data chunk")
 }
+
+// SayVoices lists the voices macOS say knows, with their language, such as "Samantha (en_US)".
+func SayVoices(ctx context.Context) ([]string, error) {
+	out, err := exec.CommandContext(ctx, "/usr/bin/say", "-v", "?").Output()
+	if err != nil {
+		return nil, fmt.Errorf("say -v ? failed: %w", err)
+	}
+	return parseSayVoices(string(out)), nil
+}
+
+// parseSayVoices reads say -v ? lines: a name (which may have spaces), a locale, # and a sample.
+func parseSayVoices(out string) []string {
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		head, _, ok := strings.Cut(line, "#")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(head)
+		if len(f) < 2 {
+			continue
+		}
+		names = append(names, strings.Join(f[:len(f)-1], " "))
+	}
+	return names
+}

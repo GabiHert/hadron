@@ -16,7 +16,7 @@ import (
 
 // CoreVersion is bumped whenever the core prompts or guide topics change in a way a user should
 // know about. It is shown in Settings → Harness.
-const CoreVersion = 3
+const CoreVersion = 4
 
 // Kinds of prompt.
 const (
@@ -124,7 +124,7 @@ func GuideTopics() []string {
 	for _, e := range entries {
 		out = append(out, strings.TrimSuffix(e.Name(), ".md"))
 	}
-	order := []string{"overview", "chat", "questions", "reports", "widgets", "dashboard", "sessions", "fields-links", "rules-filters", "integrations", "prompts", "keyboard", "notifications", "feedback", "debugging"}
+	order := []string{"overview", "chat", "questions", "reports", "widgets", "dashboard", "sessions", "fields-links", "rules-filters", "integrations", "prompts", "keyboard", "notifications", "voice", "feedback", "debugging"}
 	rank := map[string]int{}
 	for i, n := range order {
 		rank[n] = i

@@ -61,6 +61,8 @@ type Item struct {
 	CardID      string
 	MessageID   string
 	Options     SpeakOptions
+	// Engine, when set, is the only engine tried (the test line for one engine).
+	Engine string
 	// Stale, when set, is asked just before the item plays; true drops it (a question that was
 	// answered, a gate that was cleared).
 	Stale    func() bool
@@ -490,8 +492,11 @@ func (s *Service) synthesize(ctx context.Context, it *Item, text string, n int) 
 		engines = s.cfg.EngineList()
 	}
 	for _, e := range engines {
+		if it.Engine != "" && e.Name() != it.Engine {
+			continue
+		}
 		s.mu.Lock()
-		down := s.cfg.Now().Before(s.downUntil[e.Name()])
+		down := it.Engine == "" && s.cfg.Now().Before(s.downUntil[e.Name()])
 		s.mu.Unlock()
 		if down {
 			continue

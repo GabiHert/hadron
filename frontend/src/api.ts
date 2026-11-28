@@ -863,6 +863,102 @@ export const notifications_settings_set = (a: { enabled?: boolean; events?: Part
 export const notifications_test = (a: { card?: string; sound?: NoticeSound } = {}) =>
   call<{ title: string; body: string; sent: boolean; reason?: string }>("notifications_test", a);
 export const notifications_open_system_settings = () => call<Record<string, never>>("notifications_open_system_settings", {});
+
+// Voice: Hadron speaks questions, gates, planner replies and reports. All audio plays in Go.
+export type VoiceEngineName = "kokoro" | "say";
+export type VoiceEvent = "question" | "gate" | "planner_reply" | "done" | "blocked" | "speak";
+export type VoiceReplyMode = "always" | "unfocused" | "on_press";
+export interface VoiceQuietHours {
+  enabled: boolean;
+  from: string;
+  to: string;
+}
+export interface VoiceWorkspaceSettings {
+  voice: "inherit" | "on" | "off";
+  reply_mode?: VoiceReplyMode | "";
+  voices?: Partial<Record<VoiceEngineName, string>>;
+}
+export interface VoiceSettings {
+  enabled: boolean;
+  engines: VoiceEngineName[];
+  kokoro_url: string;
+  voices: Partial<Record<VoiceEngineName, string>>;
+  speed: number;
+  volume: number;
+  events: Record<VoiceEvent, boolean>;
+  reply_mode: VoiceReplyMode;
+  quiet_hours: VoiceQuietHours;
+  muted_until?: string;
+  workspaces: Record<string, VoiceWorkspaceSettings>;
+}
+export interface VoiceSettingsOut {
+  settings: VoiceSettings;
+  events: VoiceEvent[];
+  reply_modes: VoiceReplyMode[];
+  engine_names: VoiceEngineName[];
+}
+export interface VoiceSpoken {
+  id: string;
+  text: string;
+  source: string;
+  card_id?: string;
+  engine?: string;
+  outcome: "spoken" | "stopped" | "dropped" | "failed" | "waiting";
+  error?: string;
+  started_at: string;
+}
+/** The voice:state event and the top of voice_status. */
+export interface VoiceState {
+  speaking: boolean;
+  current?: VoiceSpoken;
+  queue: number;
+  last_error?: string;
+  error_at?: string;
+}
+export interface VoiceEngineStatus {
+  name: VoiceEngineName;
+  enabled: boolean;
+  available: boolean;
+  detail?: string;
+}
+export interface VoiceStatusOut extends VoiceState {
+  waiting: VoiceSpoken[];
+  engines: VoiceEngineStatus[];
+  muted: boolean;
+  quiet_hours_now: boolean;
+  settings: VoiceSettings;
+  events: VoiceEvent[];
+  reply_modes: VoiceReplyMode[];
+}
+export interface VoiceSpeakOut {
+  id?: string;
+  position?: number;
+  queued: boolean;
+  stopped?: boolean;
+  reason?: string;
+}
+export const voice_speak = (a: { text?: string; message_id?: string; priority?: "low" | "normal"; card?: string }) =>
+  call<VoiceSpeakOut>("voice_speak", a);
+export const voice_stop = (a: { keep_queue?: boolean } = {}) => call<{ stopped: boolean }>("voice_stop", a);
+export const voice_status = () => call<VoiceStatusOut>("voice_status", {});
+export const voice_settings_get = () => call<VoiceSettingsOut>("voice_settings_get", {});
+export const voice_settings_set = (a: {
+  enabled?: boolean;
+  engines?: VoiceEngineName[];
+  kokoro_url?: string;
+  voices?: Partial<Record<VoiceEngineName, string>>;
+  speed?: number;
+  volume?: number;
+  events?: Partial<Record<VoiceEvent, boolean>>;
+  reply_mode?: VoiceReplyMode;
+  quiet_hours?: VoiceQuietHours;
+  mute?: "off" | "1h" | "tomorrow";
+  workspaces?: Record<string, VoiceWorkspaceSettings | null>;
+}) => call<VoiceSettingsOut>("voice_settings_set", a);
+export const voice_test = (a: { engine?: VoiceEngineName; voice?: string; text?: string } = {}) => call<VoiceSpeakOut>("voice_test", a);
+export const voice_voices = (a: { engine?: VoiceEngineName } = {}) =>
+  call<{ voices: Partial<Record<VoiceEngineName, string[]>>; errors?: Partial<Record<VoiceEngineName, string>> }>("voice_voices", a);
+export const voice_history = (a: { limit?: number } = {}) => call<VoiceSpoken[]>("voice_history", a);
 /** Tells Go whether the window has the focus and which card it shows, so it does not notify about it. */
 export const ui_presence = (a: { focused: boolean; workspace_id?: string; card_id?: string }) => call<Record<string, never>>("ui_presence", a);
 

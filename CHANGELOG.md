@@ -7,6 +7,9 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Added
+- Hadron can speak, off until you turn it on. It reads a card's question, a card waiting for your go, the planner's replies, blocked cards and cards that finish (several at once become one line), using your local Kokoro server or the macOS voice. Mute, quiet hours, per-workspace settings and a mode for when replies are read come with it, and agents can use the new voice tools.
+
 ## [0.2.47] - 2026-11-28
 
 ### Fixed

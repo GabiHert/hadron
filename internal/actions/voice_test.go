@@ -186,3 +186,111 @@ func TestAnsweredQuestionIsNotSpokenLate(t *testing.T) {
 		t.Fatalf("history = %+v", h)
 	}
 }
+
+func TestVoiceSettingsActions(t *testing.T) {
+	h, _ := voiceHarness(t)
+	var got VoiceSettingsOut
+	h.do("voice_settings_get", nil, &got)
+	if got.Settings.Enabled || got.Settings.ReplyMode != voice.ReplyAlways || len(got.Events) != len(voice.Events) {
+		t.Fatalf("defaults = %+v", got)
+	}
+	h.do("voice_settings_set", m{"enabled": true, "events": m{"done": false}, "voices": m{"kokoro": "am_michael"}, "reply_mode": "unfocused",
+		"workspaces": m{h.ws.ID: m{"voice": "on", "voices": m{"kokoro": "af_heart"}}}, "speed": 1.25}, &got)
+	s := got.Settings
+	if !s.Enabled || s.Events["done"] || !s.Events["question"] || s.Voices["kokoro"] != "am_michael" || s.ReplyMode != "unfocused" || s.Speed != 1.25 {
+		t.Fatalf("set = %+v", s)
+	}
+	if s.Workspaces[h.ws.ID].Voices["kokoro"] != "af_heart" {
+		t.Fatal("workspace override not stored")
+	}
+	h.do("voice_settings_set", m{"mute": "1h"}, &got)
+	if !got.Settings.MutedUntil.After(time.Now().Add(50 * time.Minute)) {
+		t.Fatal("mute 1h")
+	}
+	var after VoiceSettingsOut
+	h.do("voice_settings_set", m{"mute": "off", "workspaces": m{h.ws.ID: nil}}, &after)
+	if !after.Settings.MutedUntil.IsZero() || len(after.Settings.Workspaces) != 0 {
+		t.Fatalf("unmute and remove override: %+v", after.Settings)
+	}
+	h.fails("voice_settings_set", m{"kokoro_url": "http://198.51.100.4:8880"}, "not on this Mac")
+	h.fails("voice_settings_set", m{"engines": []string{"siri"}}, "must be one of")
+	h.fails("voice_settings_set", m{"reply_mode": "loud"}, "must be one of")
+	h.fails("voice_settings_set", m{"mute": "forever"}, "must be off, 1h or tomorrow")
+	h.fails("voice_settings_set", m{"speed": 5}, "between 0.5 and 2")
+	h.fails("voice_settings_set", m{"workspaces": m{"nope": m{"voice": "on"}}}, "no workspace")
+	if err := h.as(h.session(h.card), "voice_settings_set", m{"enabled": false}, nil); err == nil || !strings.Contains(err.Error(), "card session cannot") {
+		t.Fatalf("a session must not change voice settings: %v", err)
+	}
+}
+
+func TestVoiceSpeakAction(t *testing.T) {
+	h, l := voiceHarness(t)
+	var out VoiceSpeakOut
+	h.do("voice_speak", m{"text": "Hello there."}, &out)
+	if out.Queued || out.Reason != "voice is off" {
+		t.Fatalf("voice off: %+v", out)
+	}
+	h.do("voice_settings_set", m{"enabled": true}, nil)
+	if err := h.as(h.session(h.card), "voice_speak", m{"text": "Tests pass."}, &out); err != nil || !out.Queued {
+		t.Fatalf("session speak: %+v %v", out, err)
+	}
+	saidEventually(t, l, "Tests pass.")
+	h.fails("voice_speak", m{"text": "x", "priority": "high"}, "low or normal")
+	h.fails("voice_speak", m{}, "give text")
+	h.do("voice_settings_set", m{"events": m{"speak": false}}, nil)
+	h.do("voice_speak", m{"text": "Silent."}, &out)
+	if out.Queued || !strings.Contains(out.Reason, "speak is off") {
+		t.Fatalf("speak switched off: %+v", out)
+	}
+	// A press on a bubble reads that message even in on-press mode with speak off.
+	h.do("voice_settings_set", m{"reply_mode": "on_press"}, nil)
+	var msg struct{ ID string }
+	if err := h.as(h.plannerActor(), "chat_post", m{"channel": "planner", "text": "Reply to read later."}, &msg); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if slices.Contains(l.all(), "Reply to read later.") {
+		t.Fatal("on-press mode must not read the reply by itself")
+	}
+	h.do("voice_speak", m{"message_id": msg.ID}, &out)
+	if !out.Queued {
+		t.Fatalf("bubble press: %+v", out)
+	}
+	saidEventually(t, l, "Reply to read later.")
+	h.fails("voice_speak", m{"message_id": "nope"}, "no message")
+}
+
+func TestVoiceStatusStopHistoryTest(t *testing.T) {
+	h, l := voiceHarness(t)
+	h.do("voice_settings_set", m{"kokoro_url": "http://127.0.0.1:9"}, nil)
+	var st VoiceStatusOut
+	h.do("voice_status", nil, &st)
+	if st.Speaking || len(st.Engines) != 2 || st.Waiting == nil {
+		t.Fatalf("status = %+v", st)
+	}
+	for _, e := range st.Engines {
+		if e.Name == "kokoro" && e.Available {
+			t.Fatal("nothing listens on port 9")
+		}
+		if e.Name == "say" && !e.Available {
+			t.Fatal("say is always there")
+		}
+	}
+	var out VoiceSpeakOut
+	h.do("voice_test", m{"engine": "say"}, &out)
+	if !out.Queued {
+		t.Fatalf("test: %+v", out)
+	}
+	saidEventually(t, l, "Hadron's voice works, with say.")
+	var hist []voice.Spoken
+	deadline := time.Now().Add(2 * time.Second)
+	for len(hist) == 0 && time.Now().Before(deadline) {
+		h.do("voice_history", m{"limit": 5}, &hist)
+	}
+	if len(hist) == 0 || hist[0].Source != "test" {
+		t.Fatalf("history = %+v", hist)
+	}
+	var stop struct{ Stopped bool }
+	h.do("voice_stop", nil, &stop)
+	h.fails("voice_test", m{"engine": "siri"}, "must be one of")
+}

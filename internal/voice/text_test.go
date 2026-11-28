@@ -73,3 +73,10 @@ func TestSplitParagraphsAndLength(t *testing.T) {
 		t.Fatal("blank text has no pieces")
 	}
 }
+
+func TestParseSayVoices(t *testing.T) {
+	out := "Albert              en_US    # Hello! My name is Albert.\nBad News            en_US    # Hello!\nLuciana             pt_BR    # Olá!\n\n"
+	if got := parseSayVoices(out); !reflect.DeepEqual(got, []string{"Albert", "Bad News", "Luciana"}) {
+		t.Fatalf("voices = %q", got)
+	}
+}
