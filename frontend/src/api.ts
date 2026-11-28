@@ -902,6 +902,7 @@ export interface VoiceSpoken {
   text: string;
   source: string;
   card_id?: string;
+  message_id?: string;
   engine?: string;
   outcome: "spoken" | "stopped" | "dropped" | "failed" | "waiting";
   error?: string;
@@ -959,6 +960,10 @@ export const voice_test = (a: { engine?: VoiceEngineName; voice?: string; text?:
 export const voice_voices = (a: { engine?: VoiceEngineName } = {}) =>
   call<{ voices: Partial<Record<VoiceEngineName, string[]>>; errors?: Partial<Record<VoiceEngineName, string>> }>("voice_voices", a);
 export const voice_history = (a: { limit?: number } = {}) => call<VoiceSpoken[]>("voice_history", a);
+/** voice:state arrives on every change of what speaks and what waits. */
+export function onVoiceState(cb: (s: VoiceState) => void): () => void {
+  return EventsOn("voice:state", (s: VoiceState) => cb(s));
+}
 /** Tells Go whether the window has the focus and which card it shows, so it does not notify about it. */
 export const ui_presence = (a: { focused: boolean; workspace_id?: string; card_id?: string }) => call<Record<string, never>>("ui_presence", a);
 

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SpeakButton } from "./Voice";
 import type { ReactNode } from "react";
 import type { Message, Question } from "../api";
 import { hm } from "../lib";
@@ -82,7 +83,7 @@ export function ChatLine({ m, onPin, pinnedIds, scripts = false }: { m: Message;
   if (m.kind === "report")
     return (
       <>
-        <div className="who">session → planner · <span className={`pill ${REPORT_PILL[m.report_kind] ?? ""}`}>{m.report_kind}</span> · {when}</div>
+        <div className="who">session → planner · <span className={`pill ${REPORT_PILL[m.report_kind] ?? ""}`}>{m.report_kind}</span> · {when} <SpeakButton m={m} /></div>
         <div className="b-rep" data-msg="" tabIndex={-1}><Md text={m.text} /></div>
         {!m.delivered ? <div className="undelivered" role="note" title={m.reason}>The planner did not hear this report. {reasonText(m.reason)}</div> : null}
       </>
@@ -99,13 +100,13 @@ export function ChatLine({ m, onPin, pinnedIds, scripts = false }: { m: Message;
   if (m.author === "planner")
     return (
       <>
-        <div className="who">planner · {when}</div>
+        <div className="who">planner · {when} <SpeakButton m={m} /></div>
         <div className="b-pl" data-msg="" tabIndex={-1}><Md text={m.text} /></div>
       </>
     );
   return (
     <>
-      <div className="who r">you · {when}</div>
+      <div className="who r"><SpeakButton m={m} /> you · {when}</div>
       <div className="b-me" data-msg="" tabIndex={-1}><Md text={m.text} /></div>
       {!m.delivered ? <div className="undelivered" role="note" title={m.reason}>{reasonText(m.reason)}</div> : null}
     </>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Board } from "../state/useBoard";
 import { Icon } from "./ui";
+import { VoiceIndicator } from "./Voice";
 import { withChord } from "../keys";
 import { themeActions } from "../theme";
 import { focusEl, onUIRequest, wsTabEl } from "../commands";
@@ -151,6 +152,7 @@ export function Header({ board, onNewWorkspace, onPalette, onFeedback, onSetting
       </div>
       <div className="spacer" />
       {updateSlot}
+      <VoiceIndicator />
       <button className="ibtn" onClick={onFeedback} aria-label="Send feedback" title="Send feedback"><Icon name="bubble" /></button>
       <button className="ibtn" onClick={onPalette} aria-label="Command palette" title={withChord("Command palette", "palette.toggle")}><Icon name="search" /></button>
       <button className="ibtn" onClick={() => void themeActions.toggleMode()} aria-label="Switch light or dark" title="Switch light or dark"><Icon name="moon" /></button>

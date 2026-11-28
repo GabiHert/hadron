@@ -2,7 +2,7 @@
 // like the backend enough for the UI to react (rename, move, delete...), so tests can assert both
 // the calls made and what the user then sees.
 import { vi } from "vitest";
-import type { FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
+import type { FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
 
 export interface Fixture {
   workspaces: Workspace[];
@@ -129,6 +129,12 @@ export const defaultNotifications = (): NotificationsOut => ({
   events: ["needs_you", "done", "blocked", "planner_reply", "message"],
 });
 
+export const defaultVoice = (): VoiceSettings => ({
+  enabled: false, engines: ["kokoro", "say"], kokoro_url: "http://127.0.0.1:8880", voices: {}, speed: 1, volume: 0.8,
+  events: { question: true, gate: true, planner_reply: true, done: true, blocked: true, speak: true },
+  reply_mode: "always", quiet_hours: { enabled: false, from: "22:00", to: "08:00" }, workspaces: {},
+});
+
 export const state: {
   dash: BlockView[];
   fx: Fixture;
@@ -174,8 +180,9 @@ export const state: {
   /** the Sessions space's free sessions */
   free: FreeSession[];
   notifications: NotificationsOut;
+  voice: VoiceSettings;
   reduceTransparency: boolean;
-} = { reduceTransparency: false, notifications: defaultNotifications(), free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
+} = { reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
   mcp: { running: true, url: "http://127.0.0.1:47820/mcp", port: 47820, token: "tok-0123456789abcdef", tool_count: 61, connect_command: "" },
   mcpCalls: [],
   messages: [],
@@ -241,6 +248,7 @@ export const reset = (fx: Fixture = defaultFixture()) => {
   state.free = [];
   state.reduceTransparency = false;
   state.notifications = defaultNotifications();
+  state.voice = defaultVoice();
   freeSeq = 0;
   for (const f of Object.values(fns)) f.mockClear();
 };
@@ -848,6 +856,30 @@ const fns = {
   notifications_test: vi.fn(async () => ({ title: "Hadron", body: "Notifications work.", sent: true })),
   notifications_open_system_settings: vi.fn(async () => ({})),
   ui_presence: vi.fn(async () => ({})),
+  voice_settings_get: vi.fn(async (): Promise<VoiceSettingsOut> => ({ settings: clone(state.voice), events: ["question", "gate", "planner_reply", "done", "blocked", "speak"], reply_modes: ["always", "unfocused", "on_press"], engine_names: ["kokoro", "say"] })),
+  voice_settings_set: vi.fn(async (a: Partial<VoiceSettings> & { mute?: "off" | "1h" | "tomorrow"; workspaces?: Record<string, VoiceWorkspaceSettings | null> }): Promise<VoiceSettingsOut> => {
+    const v = state.voice;
+    const { mute, workspaces, events, voices, ...rest } = a;
+    Object.assign(v, rest);
+    if (events) Object.assign(v.events, events);
+    if (voices) Object.assign(v.voices, voices);
+    if (workspaces) for (const [id, w] of Object.entries(workspaces)) { if (w) v.workspaces[id] = w; else delete v.workspaces[id]; }
+    if (mute === "off") delete v.muted_until;
+    if (mute === "1h" || mute === "tomorrow") v.muted_until = new Date(Date.now() + 3600_000).toISOString();
+    return fns.voice_settings_get();
+  }),
+  voice_status: vi.fn(async (): Promise<VoiceStatusOut> => ({ speaking: false, queue: 0, waiting: [], muted: false, quiet_hours_now: false, settings: clone(state.voice),
+    events: ["question", "gate", "planner_reply", "done", "blocked", "speak"], reply_modes: ["always", "unfocused", "on_press"],
+    engines: [{ name: "kokoro", enabled: true, available: true, detail: "54 voices" }, { name: "say", enabled: true, available: true, detail: "macOS say" }] })),
+  voice_speak: vi.fn(async (_a: { text?: string; message_id?: string }) => ({ id: "v1", position: 1, queued: true })),
+  voice_stop: vi.fn(async (_a: { keep_queue?: boolean } = {}) => ({ stopped: true })),
+  voice_test: vi.fn(async (_a: { engine?: string } = {}) => ({ id: "t1", position: 1, queued: true })),
+  voice_voices: vi.fn(async () => ({ voices: { kokoro: ["af_heart", "am_michael"], say: ["Samantha"] } })),
+  voice_history: vi.fn(async () => []),
+  onVoiceState: vi.fn((cb: (s: VoiceState) => void) => {
+    voiceState.add(cb);
+    return () => void voiceState.delete(cb);
+  }),
   get_update_status: vi.fn(async () => clone(state.update)),
   check_for_update: vi.fn(async () => clone(state.update)),
   start_update: vi.fn(async () => ({})),
@@ -860,3 +892,7 @@ export const apiMock = fns;
 const notificationOpen = new Set<(e: NotificationOpen) => void>();
 export const fireNotificationOpen = (e: NotificationOpen) => notificationOpen.forEach((cb) => cb(e));
 export const mocks = fns;
+
+/** Listeners of voice:state; fireVoiceState plays one. */
+const voiceState = new Set<(s: VoiceState) => void>();
+export const fireVoiceState = (s: VoiceState) => voiceState.forEach((cb) => cb(s));

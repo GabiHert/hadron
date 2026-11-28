@@ -75,6 +75,7 @@ type Spoken struct {
 	Text      string    `json:"text"`
 	Source    string    `json:"source"`
 	CardID    string    `json:"card_id,omitempty"`
+	MessageID string    `json:"message_id,omitempty"`
 	Engine    string    `json:"engine,omitempty"`
 	Outcome   string    `json:"outcome"`
 	Error     string    `json:"error,omitempty"`
@@ -301,7 +302,7 @@ func (s *Service) Waiting() []Spoken {
 	defer s.mu.Unlock()
 	var out []Spoken
 	for _, q := range s.ordered() {
-		out = append(out, Spoken{ID: q.ID, Text: q.Text, Source: q.Source, CardID: q.CardID, Outcome: "waiting", StartedAt: q.Enqueued})
+		out = append(out, Spoken{ID: q.ID, Text: q.Text, Source: q.Source, CardID: q.CardID, MessageID: q.MessageID, Outcome: "waiting", StartedAt: q.Enqueued})
 	}
 	return out
 }
@@ -317,7 +318,7 @@ func (s *Service) stateLocked() State {
 
 // record appends to history. Caller holds mu.
 func (s *Service) record(it Item, engine, outcome, msg string) {
-	s.history = append(s.history, Spoken{ID: it.ID, Text: it.Text, Source: it.Source, CardID: it.CardID, Engine: engine, Outcome: outcome, Error: msg, StartedAt: s.cfg.Now()})
+	s.history = append(s.history, Spoken{ID: it.ID, Text: it.Text, Source: it.Source, CardID: it.CardID, MessageID: it.MessageID, Engine: engine, Outcome: outcome, Error: msg, StartedAt: s.cfg.Now()})
 	if len(s.history) > historyMax {
 		s.history = slices.Delete(s.history, 0, len(s.history)-historyMax)
 	}
@@ -420,7 +421,7 @@ type synthResult struct {
 func (s *Service) speak(parent context.Context, it *Item) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	cur := &Spoken{ID: it.ID, Text: it.Text, Source: it.Source, CardID: it.CardID, StartedAt: s.cfg.Now()}
+	cur := &Spoken{ID: it.ID, Text: it.Text, Source: it.Source, CardID: it.CardID, MessageID: it.MessageID, StartedAt: s.cfg.Now()}
 	s.mu.Lock()
 	s.current, s.cancelCur, s.curMessage = cur, cancel, it.MessageID
 	st := s.stateLocked()

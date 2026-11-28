@@ -832,3 +832,12 @@ html,body,#root,.win{overflow:clip}
 .earlier{align-self:center;flex:none;margin:2px 0 6px}
 /* A card whose session sleeps (Hadron stopped it to save memory): quieter, not an error. */
 .pill.asleep{color:var(--fg3);border-style:dashed}
+/* Voice: the speak button on a bubble shows on hover or while it reads that message. */
+.speakbtn{display:inline-grid;place-items:center;width:18px;height:18px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--fg3);opacity:0;cursor:pointer}
+.who:hover .speakbtn,.speakbtn:focus-visible,.speakbtn.on{opacity:1}
+.speakbtn:hover{background:var(--sel);color:var(--fg)}
+.speakbtn.on{color:var(--acc)}
+.ibtn.voiceind.speaking{color:var(--acc)}
+.ibtn.voiceind.muted{color:var(--fg3)}
+@media (prefers-reduced-motion:no-preference){.ibtn.voiceind.speaking svg{animation:voicepulse 1.2s ease-in-out infinite}}
+@keyframes voicepulse{50%{opacity:.45}}
