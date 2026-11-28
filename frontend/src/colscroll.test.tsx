@@ -3,7 +3,7 @@
 // into view.
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import App from "./App";
-import { edgeScroll } from "./lib";
+import { edgeScroll, wheelPixels } from "./lib";
 import css from "./styles/app.css?raw";
 import { card, reset, state } from "./test/fakeApi";
 
@@ -106,5 +106,71 @@ describe("a column with more cards than fit", () => {
     expect(document.activeElement).toHaveAccessibleName("Open dedupe-records");
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ block: "nearest" }));
     expect(spy.mock.contexts.at(-1)).toBe(document.activeElement);
+  });
+});
+
+/** A wheel event at el, as WebKit sends it for a trackpad swipe or a mouse wheel. */
+function wheel(el: HTMLElement, init: WheelEventInit) {
+  const ev = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
+  el.dispatchEvent(ev);
+  return ev;
+}
+
+describe("sideways scrolling over a full column", () => {
+  async function setup() {
+    await openApp();
+    const list = screen.getByTestId("list-working");
+    const cols = screen.getByTestId("cols");
+    layout(list, 100, 400, 2400);
+    list.scrollTop = 500;
+    cols.scrollLeft = 200;
+    return { list, cols, card: screen.getByRole("button", { name: "Open extra-5" }) };
+  }
+
+  it("moves the board, not the list, on a sideways swipe over a card", async () => {
+    const { list, cols, card } = await setup();
+    const ev = wheel(card, { deltaX: 40 });
+    expect(cols.scrollLeft).toBe(240);
+    expect(list.scrollTop).toBe(500);
+    expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it("splits a diagonal swipe: sideways to the board, up and down to the list", async () => {
+    const { list, cols, card } = await setup();
+    wheel(card, { deltaX: -30, deltaY: 50 });
+    expect(cols.scrollLeft).toBe(170);
+    expect(list.scrollTop).toBe(550);
+  });
+
+  it("scrolls the board sideways on shift and the mouse wheel", async () => {
+    const { list, cols } = await setup();
+    wheel(list, { deltaY: 3, deltaMode: 1, shiftKey: true });
+    expect(cols.scrollLeft).toBe(248);
+    expect(list.scrollTop).toBe(500);
+  });
+
+  it("leaves an up-and-down scroll and a pinch to the browser", async () => {
+    const { cols, card } = await setup();
+    expect(wheel(card, { deltaY: 60 }).defaultPrevented).toBe(false);
+    expect(wheel(card, { deltaX: 10, ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(cols.scrollLeft).toBe(200);
+  });
+
+  it("lets sideways overscroll chain to the board while up and down stays in the list", () => {
+    expect(css).toContain(".clist{overscroll-behavior-x:auto;overscroll-behavior-y:contain}");
+    expect(css).not.toContain(".clist{overscroll-behavior:contain}");
+  });
+
+  it("counts wheel lines and pages in pixels", () => {
+    expect(wheelPixels(new WheelEvent("wheel", { deltaY: 2, deltaMode: 1 }))).toEqual({ dx: 0, dy: 32 });
+    expect(wheelPixels(new WheelEvent("wheel", { deltaX: 1, deltaMode: 2 }), 300)).toEqual({ dx: 300, dy: 0 });
+  });
+
+  it("still lets a card be dragged within the column after a sideways scroll", async () => {
+    const { list, card } = await setup();
+    wheel(card, { deltaX: 40 });
+    fireEvent.dragStart(card);
+    dragOver(list, 495);
+    expect(list.scrollTop).toBeGreaterThan(500);
   });
 });
