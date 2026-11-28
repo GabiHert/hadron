@@ -1,6 +1,6 @@
 # Build steps adapted from Deputy's Makefile (itself from Notted and github.com/brienze1/quant, MIT); see NOTICE.md.
 export PATH := $(HOME)/.gvm/pkgsets/go1.26.5/global/bin:$(HOME)/.gvm/gos/go1.26.5/bin:$(HOME)/.nvm/versions/node/v24.16.0/bin:$(PATH)
-.PHONY: dev build release test test-go test-fe
+.PHONY: dev build release test test-go test-fe voice-smoke
 APP := build/bin/Hadron.app
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
@@ -29,3 +29,9 @@ test-fe:
 	npm --prefix frontend test
 
 test: test-go test-fe
+
+# make voice-smoke speaks a test line with each real voice engine (it makes sound). Kokoro is
+# tried at KOKORO_URL; set it empty to skip. Uses a temporary HADRON_HOME.
+KOKORO_URL ?= http://127.0.0.1:8880
+voice-smoke:
+	HADRON_HOME=$$(mktemp -d) HADRON_VOICE_SMOKE=1 HADRON_VOICE_KOKORO=$(KOKORO_URL) go test -count=1 -run Smoke -v ./internal/voice
