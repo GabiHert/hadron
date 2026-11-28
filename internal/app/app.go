@@ -32,6 +32,7 @@ import (
 	"github.com/GabiHert/hadron/internal/sounds"
 	"github.com/GabiHert/hadron/internal/store"
 	"github.com/GabiHert/hadron/internal/update"
+	"github.com/GabiHert/hadron/internal/voice"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -58,6 +59,9 @@ type App struct {
 	// notes posts macOS notifications; needs notices cards arriving in Needs you for it.
 	notes *notifications.Service
 	needs *notifications.Watcher
+	// voice speaks; voiceDone gathers finished cards into one line.
+	voice     *voice.Service
+	voiceDone *voice.Batch
 	// guard keeps ⌘Q, the menu's Quit and the Dock's from quitting by accident.
 	guard *quitguard.Guard
 
@@ -168,7 +172,15 @@ func New(st *store.Store) *App {
 			}
 			return exec.Command("/usr/bin/open", u).Run()
 		}}
-	a.reg = actions.NewRegistry(actions.Deps{Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
+	a.voice = voice.New(voice.Config{
+		EngineList: func() []voice.Engine { return actions.VoiceEngines(actions.VoiceSettings(st)) },
+		Player:     &voice.AfplayPlayer{},
+		Dir:        filepath.Join(run.Home(), "voice", "tmp"),
+		Volume:     func() float64 { return actions.VoiceSettings(st).Volume },
+		OnState:    func(vs voice.State) { a.emit(actions.EventVoiceState, vs) },
+	})
+	a.voiceDone = actions.NewDoneBatch(func() actions.Deps { return a.reg.Deps() })
+	a.reg = actions.NewRegistry(actions.Deps{Voice: a.voice, VoiceDone: a.voiceDone, Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
 	a.integ.FieldChanged = a.reg.FieldChanged
 	a.integ.Events = a.reg.RunEvents
 	if err := a.integ.Sync(); err != nil {
@@ -268,6 +280,7 @@ func (a *App) startup(ctx context.Context) {
 	go a.ruleTimer(watchCtx)
 	go a.sleepTimer(watchCtx)
 	go a.menuWatcher(watchCtx)
+	go a.voice.Run(watchCtx)
 	go a.restoreSessions(ctx)
 }
 
@@ -418,6 +431,7 @@ func (a *App) shutdown() {
 		a.cancel()
 	}
 	a.mu.Unlock()
+	a.voice.Close()
 	a.mcp.Close()
 	a.sess.StopAll()
 	_ = a.st.Close()

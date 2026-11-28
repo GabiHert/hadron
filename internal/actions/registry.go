@@ -25,6 +25,7 @@ import (
 	"github.com/GabiHert/hadron/internal/sessions"
 	"github.com/GabiHert/hadron/internal/store"
 	"github.com/GabiHert/hadron/internal/update"
+	"github.com/GabiHert/hadron/internal/voice"
 )
 
 // EventChanged is the Wails event the frontend refetches on.
@@ -108,6 +109,10 @@ type Deps struct {
 	PlaySound func(kind string, volume float64) error
 	// Quit quits Hadron past the quit guard. It may be nil, as in tests.
 	Quit func()
+	// Voice speaks. It may be nil, as in most tests: nothing is spoken then. VoiceDone gathers
+	// finished cards into one line; it may be nil too.
+	Voice     *voice.Service
+	VoiceDone *voice.Batch
 }
 
 // Spec describes an action.

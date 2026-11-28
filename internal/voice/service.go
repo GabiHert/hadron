@@ -91,7 +91,10 @@ type State struct {
 // Config is the service's wiring. Engines are tried in order for each piece of text.
 type Config struct {
 	Engines []Engine
-	Player  Player
+	// EngineList, when set, is asked for the engines before each piece, so a settings change
+	// applies to the next sentence. It wins over Engines.
+	EngineList func() []Engine
+	Player     Player
 	// Dir holds the WAV files while they play; each is removed after it plays.
 	Dir string
 	// Volume is read for each piece, 0 to 1.
@@ -482,7 +485,11 @@ func (s *Service) synthesize(ctx context.Context, it *Item, text string, n int) 
 	}
 	out := filepath.Join(s.cfg.Dir, fmt.Sprintf("%s-%d.wav", it.ID, n))
 	var errs []error
-	for _, e := range s.cfg.Engines {
+	engines := s.cfg.Engines
+	if s.cfg.EngineList != nil {
+		engines = s.cfg.EngineList()
+	}
+	for _, e := range engines {
 		s.mu.Lock()
 		down := s.cfg.Now().Before(s.downUntil[e.Name()])
 		s.mu.Unlock()

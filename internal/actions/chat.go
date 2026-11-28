@@ -168,7 +168,11 @@ func registerChat(r *Registry) {
 			}
 			if c.Actor.Kind == KindPlanner {
 				deps, ws, card := c.Deps, ch.workspaceID, ch.card
-				c.AfterCommit(func() { notifyPlannerReply(deps, ws, card, text) })
+				msg := m
+				c.AfterCommit(func() {
+					notifyPlannerReply(deps, ws, card, text)
+					speakPlannerReply(deps, ws, card, msg)
+				})
 			}
 			return m, nil
 		})
@@ -233,7 +237,10 @@ func registerChat(r *Registry) {
 			}
 			if (in.Kind == "done" || in.Kind == "blocked") && c.Actor.Kind != KindYou {
 				deps, card, kind := c.Deps, card, in.Kind
-				c.AfterCommit(func() { notifyReport(deps, card, kind, text) })
+				c.AfterCommit(func() {
+					notifyReport(deps, card, kind, text)
+					speakReport(deps, card, kind, text)
+				})
 			}
 			return msg, runEvent(c, board.Event{Trigger: board.OnReport, CardID: card.ID, ReportKind: in.Kind})
 		})
