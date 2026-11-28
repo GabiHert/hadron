@@ -25,24 +25,65 @@ async function openApp() {
 const tab = (name: RegExp) => within(screen.getByRole("tablist", { name: "Workspaces" })).getByRole("tab", { name });
 
 describe("the workspace tab menu", () => {
-  it("sits under its tab, left-aligned, in the header's coordinates, inside the header", () => {
-    // A tab at x 300 in a header 1200 wide: the menu starts at 300, 4px below the tab.
-    expect(tabMenuPlace(rect(300, 6, 90, 30), rect(0, 0, 1200, 44), 1200, 180)).toEqual({ left: 300, top: 40 });
-    // Zoomed 125%: client pixels are scaled back to the header's.
-    expect(tabMenuPlace(rect(375, 7.5, 112, 37.5), rect(0, 0, 1500, 55), 1200, 180)).toEqual({ left: 300, top: 40 });
-    // Near the right edge it stays inside the header.
-    expect(tabMenuPlace(rect(1150, 6, 40, 30), rect(0, 0, 1200, 44), 1200, 180).left).toBe(1200 - 180 - 8);
+  const view = { width: 1200, height: 800 };
+  const menuBox = { width: 180, height: 130 };
+  it("sits under its tab, left-aligned, inside the window", () => {
+    // A tab at x 300: the menu starts at 300, 4px below the tab.
+    expect(tabMenuPlace(rect(300, 6, 90, 30), 1, view, menuBox)).toEqual({ left: 300, top: 40 });
+    // Zoomed 125%: client pixels are scaled back to the window's own.
+    expect(tabMenuPlace(rect(375, 7.5, 112, 37.5), 1.25, { width: 1500, height: 1000 }, menuBox)).toEqual({ left: 300, top: 40 });
+    // Near the right edge it stays inside the window; near the left too.
+    expect(tabMenuPlace(rect(1150, 6, 40, 30), 1, view, menuBox).left).toBe(1200 - 180 - 8);
+    expect(tabMenuPlace(rect(2, 6, 40, 30), 1, view, menuBox).left).toBe(8);
+    // With no room below (a short window), it opens above its tab.
+    expect(tabMenuPlace(rect(300, 200, 90, 30), 1, { width: 1200, height: 300 }, menuBox).top).toBe(200 - 130 - 4);
   });
 
-  it("is a small popover anchored in the header, not stretched across the window", async () => {
+  it("is a small menu in the window, outside the top bar's glass, styled like Hadron's other menus", async () => {
     await openApp();
     fireEvent.contextMenu(tab(/Work/));
     const menu = await screen.findByRole("menu", { name: "Actions for Work" });
-    await waitFor(() => expect(menu.style.position).toBe("absolute"));
+    await waitFor(() => expect(menu.style.visibility).toBe("visible"));
+    expect(menu.style.position).toBe("fixed");
     expect(menu.style.right).toBe("auto");
-    expect(menu.closest("header")).not.toBeNull();
-    expect(menu).toHaveClass("wstabmenu");
-    expect(css).toMatch(/\.wstabmenu\{width:max-content/);
+    // Inside the bar, its backdrop-filter and clipping cut the menu off under the panel below.
+    expect(menu.closest("header")).toBeNull();
+    expect(menu.closest(".win")).not.toBeNull();
+    expect(menu).toHaveClass("wmenu-list", "wstabmenu");
+    expect(css).toMatch(/\.wstabmenu\{width:max-content[^}]*z-index:1000/);
+    expect(menu.querySelector('[role="menuitem"]')).toHaveFocus();
+  });
+
+  it("closes on Esc, on a click outside and when the window is resized", async () => {
+    await openApp();
+    fireEvent.contextMenu(tab(/Work/));
+    await screen.findByRole("menu", { name: "Actions for Work" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Actions for Work" })).toBeNull());
+
+    fireEvent.contextMenu(tab(/Work/));
+    await screen.findByRole("menu", { name: "Actions for Work" });
+    fireEvent.mouseDown(screen.getByRole("heading", { name: "Acme" }));
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Actions for Work" })).toBeNull());
+
+    fireEvent.contextMenu(tab(/Work/));
+    await screen.findByRole("menu", { name: "Actions for Work" });
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Actions for Work" })).toBeNull());
+  });
+
+  it("keeps a click inside the menu from closing it, and runs the item", async () => {
+    const user = await openApp();
+    fireEvent.contextMenu(tab(/Work/));
+    const menu = await screen.findByRole("menu", { name: "Actions for Work" });
+    fireEvent.mouseDown(within(menu).getByRole("menuitem", { name: "Rename" }));
+    expect(screen.getByRole("menu", { name: "Actions for Work" })).toBeInTheDocument();
+    await user.click(within(menu).getByRole("menuitem", { name: "Rename" }));
+    expect(await screen.findByRole("textbox", { name: "Rename Work" })).toBeInTheDocument();
+  });
+
+  it("does not select a tab's name on a right-click or double click", () => {
+    expect(css).toContain(".wsbar,.wsbar .ws{-webkit-user-select:none;user-select:none}");
   });
 
   it("lists the archived workspaces in their own labelled section", async () => {

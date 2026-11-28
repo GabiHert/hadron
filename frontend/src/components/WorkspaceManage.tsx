@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as api from "../api";
 import type { Workspace, WorkspaceDeleteOut } from "../api";
 import type { Board } from "../state/useBoard";
@@ -134,14 +135,18 @@ export function revealInStrip(el: HTMLElement) {
 }
 
 /**
- * Where the tab menu goes: under its tab, left-aligned with it, in the header's own coordinates
- * (the window may be zoomed, so client pixels are scaled back), and kept inside the header's width.
+ * Where the tab menu goes, in the window's own coordinates: under its tab and left-aligned with it,
+ * kept inside the window with an 8px margin, and above the tab when there is no room below. The
+ * window may be zoomed (zoom on .win), so client pixels are divided by z.
  */
-export function tabMenuPlace(tab: DOMRect, header: DOMRect, headerWidth: number, menuWidth: number): { left: number; top: number } {
-  const z = headerWidth > 0 && header.width > 0 ? header.width / headerWidth : 1;
-  const left = (tab.left - header.left) / z;
-  const top = (tab.bottom - header.top) / z + 4;
-  return { left: Math.max(8, Math.min(left, headerWidth - menuWidth - 8)), top };
+export function tabMenuPlace(tab: DOMRect, z: number, view: { width: number; height: number }, menu: { width: number; height: number }): { left: number; top: number } {
+  const k = z > 0 ? z : 1;
+  const vw = view.width / k;
+  const vh = view.height / k;
+  const left = Math.max(8, Math.min(tab.left / k, vw - menu.width - 8));
+  let top = tab.bottom / k + 4;
+  if (top + menu.height > vh - 8) top = Math.max(8, tab.top / k - menu.height - 4);
+  return { left, top };
 }
 
 /** The right-click menu of a workspace tab: rename, move, archive or delete, and restore an archived one. */
@@ -158,21 +163,40 @@ export function TabMenu({ board, at, onRename, onDelete, onClose }: { board: Boa
     };
   }, []);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
-  // Anchor under the tab, inside the header (which holds the menu), not at the pointer.
+  // The menu lives outside the top bar, in the window (.win, which carries the zoom): inside the bar,
+  // its glass (backdrop-filter) and clipping trapped the menu, which showed as a cut-off box over
+  // the panel below. It is anchored to the tab, not the pointer, and kept inside the window.
+  const tabEl = () => Array.from(document.querySelectorAll<HTMLElement>(".top [data-ws-id]")).find((t) => t.dataset.wsId === at.id) ?? null;
+  const host = tabEl()?.closest<HTMLElement>(".win") ?? document.body;
   useLayoutEffect(() => {
     const el = root.current;
-    const header = el?.closest<HTMLElement>(".top");
-    const tab = Array.from(header?.querySelectorAll<HTMLElement>("[data-ws-id]") ?? []).find((t) => t.dataset.wsId === at.id);
-    if (!el || !header || !tab) return;
-    setPlace(tabMenuPlace(tab.getBoundingClientRect(), header.getBoundingClientRect(), header.offsetWidth, el.offsetWidth));
+    const tab = tabEl();
+    if (!el || !tab) return;
+    const z = host.offsetWidth > 0 ? host.getBoundingClientRect().width / host.offsetWidth : 1;
+    setPlace(tabMenuPlace(tab.getBoundingClientRect(), z || 1, { width: window.innerWidth, height: window.innerHeight }, { width: el.offsetWidth, height: el.offsetHeight }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at.id, archived.length]);
   useEffect(() => {
     root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
     const away = (e: MouseEvent) => {
       if (!root.current?.contains(e.target as Node)) onClose(false);
     };
+    // Esc closes it even when the focus has left the menu; a resize would leave it off its tab.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose(true);
+    };
+    const resize = () => onClose(false);
     document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
+    document.addEventListener("keydown", esc, true);
+    window.addEventListener("resize", resize);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc, true);
+      window.removeEventListener("resize", resize);
+    };
   }, [onClose]);
   if (!ws) return null;
   const item = (label: string, run: () => void, disabled = false) => (
@@ -180,20 +204,16 @@ export function TabMenu({ board, at, onRename, onDelete, onClose }: { board: Boa
       {label}
     </button>
   );
-  return (
+  return createPortal(
     <div
       ref={root}
       className="wmenu-list wstabmenu"
       role="menu"
       aria-label={`Actions for ${ws.name}`}
-      style={place ? { position: "absolute", left: place.left, top: place.top, right: "auto", zIndex: 50 } : { position: "fixed", left: at.x, top: at.y, right: "auto", zIndex: 50 }}
+      // Hidden for the one frame before it is measured and placed, so it never flashes elsewhere.
+      style={{ position: "fixed", left: place?.left ?? 0, top: place?.top ?? 0, right: "auto", visibility: place ? "visible" : "hidden" }}
+      onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose(true);
-          return;
-        }
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
         e.preventDefault();
         e.stopPropagation();
@@ -213,6 +233,7 @@ export function TabMenu({ board, at, onRename, onDelete, onClose }: { board: Boa
           {archived.map((w) => item(`Restore ${w.name}`, () => void board.actions.run(() => api.workspace_archive({ workspace_id: w.id, archived: false }))))}
         </div>
       ) : null}
-    </div>
+    </div>,
+    host,
   );
 }
