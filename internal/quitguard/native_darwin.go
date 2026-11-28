@@ -5,6 +5,7 @@ package quitguard
 #cgo LDFLAGS: -framework AppKit
 void hadronQuitGuardInstall(void);
 int hadronSystemQuitting(void);
+int hadronCommandDown(void);
 */
 import "C"
 
@@ -17,6 +18,9 @@ func Install(g *Guard) {
 	active.Store(g)
 	C.hadronQuitGuardInstall()
 }
+
+// CommandDown reports whether ⌘ is down right now.
+func CommandDown() bool { return C.hadronCommandDown() != 0 }
 
 // SystemQuitting reports that macOS is logging out, restarting or shutting down.
 func SystemQuitting() bool { return C.hadronSystemQuitting() != 0 }

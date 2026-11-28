@@ -9,7 +9,9 @@ import (
 	"github.com/GabiHert/hadron/internal/feedback"
 	"github.com/GabiHert/hadron/internal/notifications"
 	"log"
+	"os"
 	"os/exec"
+	"runtime/debug"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -72,6 +74,7 @@ func New(st *store.Store) *App {
 	a := &App{st: st}
 	a.changes = newChangeBatch(changeWindow, func(ev actions.ChangedEvent) { a.send(actions.EventChanged, ev) })
 	a.log = dlog.New(filepath.Join(run.Home(), "logs"))
+	crashOutput(filepath.Join(run.Home(), "logs", "crash.log"))
 	if raw, err := st.Settings.Get(actions.SettingDebugLogging); err == nil {
 		var on bool
 		if json.Unmarshal(raw, &on) == nil {
@@ -113,6 +116,9 @@ func New(st *store.Store) *App {
 			}
 		},
 		SystemQuitting: quitguard.SystemQuitting,
+		CommandDown:    quitguard.CommandDown,
+		// Every quit decision is logged, with or without debug logging.
+		Log: func(msg string, kv ...any) { a.log.Event(msg, kv...) },
 	}
 	a.upd = update.New(update.Deps{
 		Version: run.Version, AppName: "Hadron", Repo: "GabiHert/hadron",
@@ -412,7 +418,8 @@ func (a *App) autostartPlanner(ctx context.Context) {
 }
 
 func (a *App) shutdown() {
-	a.log.Info("shutdown")
+	// Written always: a quit that ends here went through Wails' normal shutdown.
+	a.log.Event("shutdown")
 	a.mu.Lock()
 	if a.cancel != nil {
 		a.cancel()
@@ -422,6 +429,21 @@ func (a *App) shutdown() {
 	a.sess.StopAll()
 	_ = a.st.Close()
 	a.log.Close()
+}
+
+// crashOutput sends Go's crash report (an unrecovered panic, a fatal signal in cgo) to path as well
+// as stderr. An app opened from Finder has no stderr anyone reads, and macOS writes no crash report
+// for a Go crash, so without it a crash looks like Hadron quitting on its own.
+func crashOutput(path string) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	_ = f.Close() // SetCrashOutput keeps its own duplicate
 }
 
 func (a *App) context() context.Context {

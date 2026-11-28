@@ -2,7 +2,9 @@
 #include "_cgo_export.h"
 
 static id hadronQuitMonitor;
-static volatile int hadronPowerOff;
+// When macOS said it is powering off, or 0. A logout another app cancels never takes it back, so it
+// counts only for a short while (hadronSystemQuitting).
+static volatile double hadronPowerOffAt;
 
 // isQuitKey says whether e is the Q key with ⌘ and no other modifier but Caps Lock.
 static BOOL isQuitKey(NSEvent *e) {
@@ -46,7 +48,7 @@ void hadronQuitGuardInstall(void) {
 			return e;
 		}];
 		[[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceWillPowerOffNotification
-			object:nil queue:nil usingBlock:^(NSNotification *n) { hadronPowerOff = 1; }];
+			object:nil queue:nil usingBlock:^(NSNotification *n) { hadronPowerOffAt = [NSDate timeIntervalSinceReferenceDate]; }];
 		// Losing the focus mid-hold (⌘Tab) never delivers the key up: cancel then too.
 		[[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidResignActiveNotification
 			object:nil queue:nil usingBlock:^(NSNotification *n) {
@@ -58,4 +60,10 @@ void hadronQuitGuardInstall(void) {
 	});
 }
 
-int hadronSystemQuitting(void) { return hadronPowerOff; }
+int hadronSystemQuitting(void) {
+	double at = hadronPowerOffAt;
+	return at > 0 && [NSDate timeIntervalSinceReferenceDate] - at < 120;
+}
+
+// hadronCommandDown reads whether ⌘ is down now, from the keyboard state (no permission needed).
+int hadronCommandDown(void) { return ([NSEvent modifierFlags] & NSEventModifierFlagCommand) != 0; }
