@@ -105,7 +105,7 @@ func registerDiagnostics(r *Registry) {
 			return struct{}{}, nil
 		})
 
-	Register(r, Spec{Name: "logs_tail", Description: "Read the newest lines of Hadron's own log (JSON lines under the logs folder in the data folder), oldest first. Without debug logging the log holds only errors and recovered panics. Secrets and message text are never logged."},
+	Register(r, Spec{Name: "logs_tail", Description: "Read the newest lines of Hadron's own log (JSON lines under the logs folder in the data folder), oldest first. Without debug logging the log holds only errors, recovered panics and session sleeps (with their trigger and reason). Secrets and message text are never logged."},
 		func(ctx context.Context, c *Call, in LogsTailIn) ([]dlog.Line, error) {
 			l, err := logger(c)
 			if err != nil {

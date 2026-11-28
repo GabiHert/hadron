@@ -66,7 +66,7 @@ const cursorMark = '❯'
 // ParseMenu finds an open Claude Code menu on a screen. cols is the terminal width, used to tell a
 // wrapped row from a description; 0 means unknown. It returns nil when no menu is open.
 func ParseMenu(screen string, cols int) *Menu {
-	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	lines := strings.Split(strings.ReplaceAll(plainSpaces(screen), "\r", ""), "\n")
 	for i, l := range lines {
 		lines[i] = unbox(l)
 	}

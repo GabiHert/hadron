@@ -1,6 +1,9 @@
 package pty
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // The memory pressure levels macOS reports (kern.memorystatus_vm_pressure_level).
 const (
@@ -42,4 +45,21 @@ func ChildrenBusy(pid int, sample, min time.Duration) bool {
 		used += t - before[k]
 	}
 	return used >= min
+}
+
+// claudeShellMark is in the command line of every shell Claude Code starts for its Bash tool: it
+// sources a snapshot of the user's shell from ~/.claude/shell-snapshots.
+const claudeShellMark = "/shell-snapshots/snapshot-"
+
+// ClaudeShells counts the Bash tool shells running below pid: a background shell (sleep 1500, a
+// dev server, a watcher) waits without using CPU, so ChildrenBusy misses it, and stopping Claude
+// kills it.
+func ClaudeShells(pid int) int {
+	n := 0
+	for _, k := range Descendants(pid) {
+		if strings.Contains(ProcessArgs(k), claudeShellMark) {
+			n++
+		}
+	}
+	return n
 }

@@ -39,8 +39,12 @@ const (
 )
 
 // GuardMinIdle is how long a session must have been quiet before the memory guard may put it to
-// sleep: a session between two steps of its work is left alone.
-const GuardMinIdle = 2 * time.Minute
+// sleep. Two minutes slept sessions the user had just been reading or was about to answer.
+const GuardMinIdle = 30 * time.Minute
+
+// DefaultInputQuiet is how long since the last input (keystrokes in the Terminal tab, a message
+// sent to it) before a session may sleep on its own.
+const DefaultInputQuiet = 15 * time.Minute
 
 // DefaultGuardSettle is how long the guard waits after a sleep for the pressure to ease before it
 // sleeps the next session.
@@ -119,6 +123,51 @@ func (s *Service) pressure() int {
 // SetPressureForTest swaps the memory pressure reading. Tests use it.
 func (s *Service) SetPressureForTest(f func() int) { s.cfg.Pressure = f }
 
+// SetGuardCalmForTest swaps how long the pressure must stay low before the guard may warn again.
+func (s *Service) SetGuardCalmForTest(d time.Duration) { s.cfg.GuardCalm = d }
+
+// SetInputQuietForTest swaps how long since its last input a session must be before it sleeps.
+func (s *Service) SetInputQuietForTest(d time.Duration) { s.cfg.InputQuiet = d }
+
+// SetShownForTest swaps the reading of the card open in the card panel.
+func (s *Service) SetShownForTest(f func() (string, string)) { s.cfg.Shown = f }
+
+// SetClaudeShellsForTest swaps the count of Bash tool shells under a session.
+func (s *Service) SetClaudeShellsForTest(f func(pid int) int) { s.cfg.ClaudeShells = f }
+
+// SetClaudeConfigDirForTest swaps where Claude Code's transcripts are read from.
+func (s *Service) SetClaudeConfigDirForTest(dir string) { s.cfg.ClaudeConfigDir = dir }
+
+func (s *Service) claudeShells(pid int) int {
+	if s.cfg.ClaudeShells != nil {
+		return s.cfg.ClaudeShells(pid)
+	}
+	return pty.ClaudeShells(pid)
+}
+
+func (s *Service) claudeConfigDir() string {
+	if s.cfg.ClaudeConfigDir != "" {
+		return s.cfg.ClaudeConfigDir
+	}
+	return ClaudeConfigDir()
+}
+
+func (s *Service) inputQuiet() time.Duration {
+	if s.cfg.InputQuiet > 0 {
+		return s.cfg.InputQuiet
+	}
+	return DefaultInputQuiet
+}
+
+// shown reports whether the card is the one open in the app's card panel.
+func (s *Service) shown(workspaceID, cardID string) bool {
+	if s.cfg.Shown == nil || cardID == "" {
+		return false
+	}
+	ws, id := s.cfg.Shown()
+	return id == cardID && (ws == "" || ws == workspaceID)
+}
+
 // SetGuardMinIdleForTest swaps how long a session must be quiet before the guard may sleep it.
 func (s *Service) SetGuardMinIdleForTest(d time.Duration) { s.cfg.GuardMinIdle = d }
 
@@ -142,7 +191,7 @@ func (s *Service) Sleepers(children bool) []Sleeper {
 		if err != nil {
 			continue
 		}
-		out = append(out, Sleeper{Session: row, Card: card, Idle: ps.IdleFor(), Blocker: s.blocker(row, ps, false)})
+		out = append(out, Sleeper{Session: row, Card: card, Idle: ps.IdleFor(), Blocker: s.blocker(row, ps, true)})
 	}
 	if children {
 		for i := range out {
@@ -154,9 +203,11 @@ func (s *Service) Sleepers(children bool) []Sleeper {
 	return out
 }
 
-// blocker says why a card's running session must stay awake, or "" when it may sleep. It does not
-// look at the processes under it (childBlocker does).
-func (s *Service) blocker(row domain.Session, ps *pty.Session, _ bool) string {
+// blocker says why a card's running session must stay awake, or "" when it may sleep. auto is set
+// for the sleeps Hadron starts on its own (the memory guard, the idle timer): those also leave
+// alone the card open in the card panel and a session typed into in the last minutes. It does not
+// sample the CPU of the processes under it (childBlocker does).
+func (s *Service) blocker(row domain.Session, ps *pty.Session, auto bool) string {
 	select {
 	case <-ps.Done():
 		return "it is not running"
@@ -177,10 +228,35 @@ func (s *Service) blocker(row domain.Session, ps *pty.Session, _ bool) string {
 	if open, err := s.cfg.Store.Questions.List(row.WorkspaceID, row.CardID, "open"); err == nil && len(open) > 0 {
 		return "it has a question waiting for an answer"
 	}
-	if !ScreenShowsInput(ps.Screen(0, false)) {
+	if auto {
+		if s.shown(row.WorkspaceID, row.CardID) {
+			return "it is open in the card panel"
+		}
+		if in := ps.InputIdleFor(); in >= 0 && in < s.inputQuiet() {
+			return fmt.Sprintf("it was typed into %s ago", humanAgo(in))
+		}
+	}
+	screen := ps.Screen(0, false)
+	if !ScreenShowsInput(screen) {
 		return "it is not at Claude's prompt (a dialog or menu may be open)"
 	}
-	return ""
+	return s.owesWork(row.Cwd, row.ClaudeSessionID, screen, ps.PID())
+}
+
+// inputIdle is how long since the session's last input, for the log.
+func inputIdle(ps *pty.Session) string {
+	if in := ps.InputIdleFor(); in >= 0 {
+		return in.Round(time.Second).String()
+	}
+	return "never"
+}
+
+// humanAgo is a short duration for a blocker: "40 seconds", "3 minutes".
+func humanAgo(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%d seconds", int(d.Seconds()))
+	}
+	return humanMinutes(d)
 }
 
 // childBlocker samples the processes under a session.
@@ -199,6 +275,11 @@ func (s *Service) childBlocker(row domain.Session) string {
 // keeps it awake (it is working, has a question open, shows a dialog, or a process under it is
 // working). The planner never sleeps.
 func (s *Service) SleepCard(st *store.Store, workspaceID, cardID string) error {
+	return s.SleepCardBy(st, workspaceID, cardID, "")
+}
+
+// SleepCardBy is SleepCard with who asked, for the log.
+func (s *Service) SleepCardBy(st *store.Store, workspaceID, cardID, by string) error {
 	if cardID == "" {
 		return errors.New("the planner never sleeps")
 	}
@@ -218,16 +299,45 @@ func (s *Service) SleepCard(st *store.Store, workspaceID, cardID string) error {
 	if why := s.childBlocker(t.Row); why != "" {
 		return fmt.Errorf("it cannot sleep now: %s", why)
 	}
-	s.sleep(t.Row, t.Live, SleepAsked, 0)
+	s.sleep(t.Row, t.Live, SleepAsked, 0, trigger{name: "session_sleep", by: by})
 	return nil
 }
 
-// sleep stops a session as asleep and waits until its row says so.
-func (s *Service) sleep(row domain.Session, ps *pty.Session, why string, idle time.Duration) {
+// trigger is what started a sleep, for the log.
+type trigger struct {
+	name     string // memory guard, idle timer, session_sleep
+	by       string // who called session_sleep
+	pressure int
+	after    time.Duration // the idle timer's setting, or the guard's minimum idle
+}
+
+// sleep stops a session as asleep and waits until its row says so. Every sleep is logged, with or
+// without debug logging, with what triggered it and what the session was doing.
+func (s *Service) sleep(row domain.Session, ps *pty.Session, why string, idle time.Duration, tr trigger) {
 	s.mu.Lock()
 	s.asleep[row.ID] = sleepNote{why: why, idle: idle}
 	s.mu.Unlock()
-	s.cfg.Log.Info("session sleeps", "session", row.ID, "card", row.CardID, "why", why, "idle", idle.Round(time.Second).String())
+	nick, column := "", ""
+	if c, err := s.cfg.Store.Cards.Get(row.CardID); err == nil {
+		nick = c.Nick
+		if col, err := s.cfg.Store.Columns.Get(c.ColumnID); err == nil {
+			column = col.Role
+		}
+	}
+	kv := []any{"session", row.ID, "workspace", row.WorkspaceID, "card", row.CardID, "nick", nick, "column", column,
+		"reason", why, "trigger", tr.name, "liveness", ps.Liveness(),
+		"idle", ps.IdleFor().Round(time.Second).String(), "input_idle", inputIdle(ps),
+		"shown", s.shown(row.WorkspaceID, row.CardID)}
+	if tr.by != "" {
+		kv = append(kv, "by", tr.by)
+	}
+	if tr.pressure != 0 {
+		kv = append(kv, "pressure", pty.PressureName(tr.pressure))
+	}
+	if tr.after > 0 {
+		kv = append(kv, "after", tr.after.String())
+	}
+	s.cfg.Log.Event("session sleeps", kv...)
 	ps.Stop()
 	select {
 	case <-ps.Done():
@@ -317,10 +427,10 @@ func (s *Service) SleepIdle() []Sleeper {
 			continue
 		}
 		ps, ok := s.pty.Get(c.Session.ID)
-		if !ok || s.blocker(c.Session, ps, false) != "" || ps.IdleFor() < after {
+		if !ok || s.blocker(c.Session, ps, true) != "" || ps.IdleFor() < after {
 			continue // it woke up while the children were sampled
 		}
-		s.sleep(c.Session, ps, SleepIdle, ps.IdleFor())
+		s.sleep(c.Session, ps, SleepIdle, ps.IdleFor(), trigger{name: "idle timer", after: after})
 		slept = append(slept, c)
 	}
 	return slept
@@ -349,15 +459,28 @@ func (s *Service) GuardTick() GuardResult {
 	level := s.pressure()
 	res := GuardResult{Level: level}
 	if level < pty.PressureWarning {
-		s.guardWarned.Store(false)
+		s.calm(level)
 		return res
 	}
+	s.guardCalmSince.Store(0)
 	if !s.sweeping.CompareAndSwap(false, true) {
 		return res
 	}
 	defer s.sweeping.Store(false)
 	all := s.Sleepers(false)
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Idle > all[j].Idle })
+	// Cards in Done or Backlog first, then the longest idle.
+	parked := map[string]bool{}
+	for _, c := range all {
+		if col, err := s.cfg.Store.Columns.Get(c.Card.ColumnID); err == nil && (col.Role == domain.RoleDone || col.Role == domain.RoleBacklog) {
+			parked[c.Card.ID] = true
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if pi, pj := parked[all[i].Card.ID], parked[all[j].Card.ID]; pi != pj {
+			return pi
+		}
+		return all[i].Idle > all[j].Idle
+	})
 	settle := s.cfg.GuardSettle
 	if settle <= 0 {
 		settle = DefaultGuardSettle
@@ -384,12 +507,17 @@ func (s *Service) GuardTick() GuardResult {
 		if !ok {
 			continue
 		}
-		if why := s.blocker(c.Session, ps, false); why != "" {
+		// The children took a second to sample: look again right before stopping it.
+		if why := s.blocker(c.Session, ps, true); why != "" {
 			c.Blocker = why
 			blocked = append(blocked, c)
 			continue
 		}
-		s.sleep(c.Session, ps, SleepMemory, ps.IdleFor())
+		if ps.IdleFor() < s.guardMinIdle() {
+			recent++
+			continue
+		}
+		s.sleep(c.Session, ps, SleepMemory, ps.IdleFor(), trigger{name: "memory guard", pressure: level, after: s.guardMinIdle()})
 		res.Slept = append(res.Slept, c)
 		time.Sleep(settle)
 		if res.Level = s.pressure(); res.Level < pty.PressureWarning {
@@ -397,7 +525,6 @@ func (s *Service) GuardTick() GuardResult {
 		}
 	}
 	if len(res.Slept) > 0 {
-		s.guardWarned.Store(false)
 		return res
 	}
 	// Warn only when every session is held awake by its work, once per stretch of pressure.
@@ -409,6 +536,28 @@ func (s *Service) GuardTick() GuardResult {
 		res.Warn = true
 	}
 	return res
+}
+
+// DefaultGuardCalm is how long the pressure must stay below warning before a new stretch of pressure
+// may warn again. macOS's reading flickers between normal and warning for minutes on a full Mac,
+// and resetting on every normal reading repeated the warning every few minutes.
+const DefaultGuardCalm = 10 * time.Minute
+
+// calm notes a reading below warning, and ends the stretch of pressure once the pressure has stayed
+// low for the calm period. An unknown reading (0) changes nothing.
+func (s *Service) calm(level int) {
+	if level <= 0 {
+		return
+	}
+	now := time.Now().UnixNano()
+	s.guardCalmSince.CompareAndSwap(0, now)
+	wait := s.cfg.GuardCalm
+	if wait <= 0 {
+		wait = DefaultGuardCalm
+	}
+	if since := s.guardCalmSince.Load(); since != 0 && time.Duration(now-since) >= wait {
+		s.guardWarned.Store(false)
+	}
 }
 
 func (s *Service) guardMinIdle() time.Duration {
@@ -436,14 +585,62 @@ func GuardNotices(res GuardResult) map[string]string {
 	if !res.Warn {
 		return out
 	}
-	by := map[string][]string{}
-	for _, c := range res.Awake {
-		by[c.Session.WorkspaceID] = append(by[c.Session.WorkspaceID], c.Card.Nick)
+	// Each session is listed under what keeps it awake, in the order the reasons first appear.
+	type group struct {
+		why   string
+		names []string
 	}
-	for ws, names := range by {
-		out[ws] = fmt.Sprintf("The Mac is short of memory (pressure: %s), and every session is busy, so Hadron put none to sleep. Busy: %s. Stopping one you do not need frees its memory.", level, strings.Join(names, ", "))
+	by := map[string][]*group{}
+	for _, c := range res.Awake {
+		why := awakeReason(c.Blocker)
+		var g *group
+		for _, x := range by[c.Session.WorkspaceID] {
+			if x.why == why {
+				g = x
+			}
+		}
+		if g == nil {
+			g = &group{why: why}
+			by[c.Session.WorkspaceID] = append(by[c.Session.WorkspaceID], g)
+		}
+		g.names = append(g.names, c.Card.Nick)
+	}
+	for ws, groups := range by {
+		parts := make([]string, len(groups))
+		for i, g := range groups {
+			parts[i] = g.why + ": " + strings.Join(g.names, ", ")
+		}
+		out[ws] = fmt.Sprintf("The Mac is short of memory (pressure: %s), and Hadron could put no session to sleep. %s. Stopping one you do not need frees its memory.", level, strings.Join(parts, "; "))
 	}
 	return out
+}
+
+// awakeReason turns a blocker ("it is working") into the start of a notice line ("Working").
+func awakeReason(blocker string) string {
+	switch {
+	case blocker == "":
+		return "Kept awake"
+	case strings.HasPrefix(blocker, "it is working"):
+		return "Working"
+	case strings.Contains(blocker, "question"):
+		return "Waiting for an answer"
+	case strings.Contains(blocker, "process it started"):
+		return "Running a test or build"
+	case strings.Contains(blocker, "not at Claude's prompt"):
+		return "Not at Claude's prompt (a dialog or menu may be open)"
+	case strings.Contains(blocker, "open in the card panel"):
+		return "Open in the card panel"
+	case strings.Contains(blocker, "typed into"):
+		return "Typed into in the last minutes"
+	case strings.Contains(blocker, "background work"):
+		return "Running background work (a shell or an agent)"
+	case strings.Contains(blocker, "sleeping would cancel"):
+		return "Has a scheduled prompt or /loop wakeup"
+	case strings.Contains(blocker, "does not run claude"):
+		return "Not resumable (it does not run claude)"
+	}
+	b := strings.TrimPrefix(blocker, "it ")
+	return strings.ToUpper(b[:1]) + b[1:]
 }
 
 // Wake brings a card's sleeping session back: it resumes the same Claude conversation and returns

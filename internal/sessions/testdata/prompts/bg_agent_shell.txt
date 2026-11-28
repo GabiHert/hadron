@@ -1,0 +1,31 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+⏺ I started one background agent. It runs sleep 900 (15 minutes) and will then reply "done". I'm ending my turn now.
+  I'll be notified when it finishes.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  Footer test background agent
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 · ~/Documents/acme
+  ⏵⏵ auto mode on · 1 shell · ← 5 agents · ↓ to manage
+
+  ⏺ main
+  ◯ general-purpose  waiting on 1 shell · Sleep 900 then reply done · since 7:31 PM

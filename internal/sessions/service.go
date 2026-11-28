@@ -79,6 +79,17 @@ type Config struct {
 	// GuardSettle and GuardMinIdle override DefaultGuardSettle and GuardMinIdle. Tests shorten them.
 	GuardSettle  time.Duration
 	GuardMinIdle time.Duration
+	// GuardCalm overrides DefaultGuardCalm. Tests shorten it.
+	GuardCalm time.Duration
+	// InputQuiet overrides DefaultInputQuiet. Tests shorten it.
+	InputQuiet time.Duration
+	// Shown returns the card open in the app's card panel (its workspace and id), which never
+	// sleeps on its own. Nil means none.
+	Shown func() (workspaceID, cardID string)
+	// ClaudeShells overrides the count of Bash tool shells under a session. Tests set it.
+	ClaudeShells func(pid int) int
+	// ClaudeConfigDir overrides where Claude Code keeps its transcripts (ClaudeConfigDir()).
+	ClaudeConfigDir string
 	// MenuHold is how long the menu watcher leaves a session alone after Hadron answered its menu,
 	// so the answered question is recorded before the watcher could call it answered in the
 	// Terminal. Zero means DefaultMenuHold.
@@ -102,6 +113,9 @@ type Service struct {
 	// has warned that it could sleep nothing, until the pressure eases.
 	sweeping    atomic.Bool
 	guardWarned atomic.Bool
+	// guardCalmSince is when the pressure last fell below warning (unix nanoseconds, 0 while it is
+	// high): the warning is allowed again only once it has stayed low for GuardCalm.
+	guardCalmSince atomic.Int64
 	// closing is set when Hadron is quitting: sessions that end after that are meant to come back.
 	closing atomic.Bool
 }
@@ -356,6 +370,19 @@ func (s *Service) launch(row domain.Session, cardID, prevID string, old *pty.Ses
 	}
 }
 
+// screenSpaces are the space characters Claude Code draws that are not ASCII spaces. Its empty
+// prompt is "❯" and a no-break space (U+00A0), and RE2's \s matches only ASCII space, so the
+// prompt read as "not at the prompt" and idle sessions never slept, woke or got their nudge.
+var screenSpaces = strings.NewReplacer("\u00a0", " ", "\u2007", " ", "\u202f", " ", "\u3000", " ")
+
+// plainSpaces turns the screen's no-break and other wide spaces into ASCII spaces, for matching.
+func plainSpaces(screen string) string {
+	if !strings.ContainsAny(screen, "\u00a0\u2007\u202f\u3000") {
+		return screen
+	}
+	return screenSpaces.Replace(screen)
+}
+
 // inputBox matches the line Claude draws its prompt on: an optional box border, then > or the
 // prompt arrow. A numbered menu choice ("❯ 1. Yes") is a dialog, not the prompt.
 var inputBox = regexp.MustCompile(`^\s*[│|]?\s*[>❯](\s*[│|]?\s*$|\s+[^\d\s])`)
@@ -363,6 +390,7 @@ var inputBox = regexp.MustCompile(`^\s*[│|]?\s*[>❯](\s*[│|]?\s*$|\s+[^\d\s
 // ScreenShowsInput reports whether a screen looks like Claude's input box. A menu's highlighted
 // row ("❯ Use this MCP server") is not the input box.
 func ScreenShowsInput(screen string) bool {
+	screen = plainSpaces(screen)
 	if ParseMenu(screen, 0) != nil {
 		return false
 	}

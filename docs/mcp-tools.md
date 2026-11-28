@@ -1352,7 +1352,7 @@ Search an enabled integration for items to link (issues, pull requests). Runs th
 
 ### `logs_tail`
 
-Read the newest lines of Hadron's own log (JSON lines under the logs folder in the data folder), oldest first. Without debug logging the log holds only errors and recovered panics. Secrets and message text are never logged.
+Read the newest lines of Hadron's own log (JSON lines under the logs folder in the data folder), oldest first. Without debug logging the log holds only errors, recovered panics and session sleeps (with their trigger and reason). Secrets and message text are never logged.
 
 *reads*
 
@@ -2156,7 +2156,7 @@ Type text into a card's session like a paste, then press Enter. Right after sess
 
 ### `session_sleep`
 
-Put a card's session to sleep now to free its memory: Hadron stops its claude process and marks the card asleep, keeping the conversation. The next session_send, answer, or key typed in its terminal wakes it (it resumes the conversation first). Refused while it is working, has a question open, shows a dialog, or a process under it (a test, a build) is working. The planner never sleeps. Settings: sessions.sleep_after_minutes (idle minutes before a session sleeps on its own, default 30, 0 never) and sessions.memory_guard (sleep the longest-idle sessions when macOS reports memory pressure, default true).
+Put a card's session to sleep now to free its memory: Hadron stops its claude process and marks the card asleep, keeping the conversation. The next session_send, answer, or key typed in its terminal wakes it (it resumes the conversation first). Refused while it is working, has a question open, shows a dialog, a process under it (a test, a build) is working, or it still owes work that stopping claude would kill (a background shell or agent, a scheduled prompt, a /loop wakeup). Hadron never sleeps on its own the card open in the card panel, a session typed into in the last 15 minutes, or one quiet for less than sleep_after (the idle timer) or 30 minutes (the memory guard, which picks Done and Backlog cards first). Every sleep is logged with its trigger and reason. The planner never sleeps. Settings: sessions.sleep_after_minutes (idle minutes before a session sleeps on its own, default 30, 0 never) and sessions.memory_guard (sleep the longest-idle sessions when macOS reports memory pressure, default true).
 
 *changes data*
 

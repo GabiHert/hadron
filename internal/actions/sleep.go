@@ -41,7 +41,7 @@ type SleepEntry struct {
 }
 
 func registerSleep(r *Registry) {
-	Register(r, Spec{Name: "session_sleep", Description: "Put a card's session to sleep now to free its memory: Hadron stops its claude process and marks the card asleep, keeping the conversation. The next session_send, answer, or key typed in its terminal wakes it (it resumes the conversation first). Refused while it is working, has a question open, shows a dialog, or a process under it (a test, a build) is working. The planner never sleeps. Settings: sessions.sleep_after_minutes (idle minutes before a session sleeps on its own, default 30, 0 never) and sessions.memory_guard (sleep the longest-idle sessions when macOS reports memory pressure, default true).",
+	Register(r, Spec{Name: "session_sleep", Description: "Put a card's session to sleep now to free its memory: Hadron stops its claude process and marks the card asleep, keeping the conversation. The next session_send, answer, or key typed in its terminal wakes it (it resumes the conversation first). Refused while it is working, has a question open, shows a dialog, a process under it (a test, a build) is working, or it still owes work that stopping claude would kill (a background shell or agent, a scheduled prompt, a /loop wakeup). Hadron never sleeps on its own the card open in the card panel, a session typed into in the last 15 minutes, or one quiet for less than sleep_after (the idle timer) or 30 minutes (the memory guard, which picks Done and Backlog cards first). Every sleep is logged with its trigger and reason. The planner never sleeps. Settings: sessions.sleep_after_minutes (idle minutes before a session sleeps on its own, default 30, 0 never) and sessions.memory_guard (sleep the longest-idle sessions when macOS reports memory pressure, default true).",
 		Mutates: true, NoTx: true, Entities: []string{"sessions", "cards", "messages"}},
 		func(ctx context.Context, c *Call, in SessionCardIn) (SessionStatus, error) {
 			card, err := cardByRef(c, in.Card)
@@ -55,7 +55,7 @@ func registerSleep(r *Registry) {
 			if err != nil {
 				return SessionStatus{}, err
 			}
-			if err := sv.SleepCard(c.Store, card.WorkspaceID, card.ID); err != nil {
+			if err := sv.SleepCardBy(c.Store, card.WorkspaceID, card.ID, c.Actor.String()); err != nil {
 				return SessionStatus{}, fmt.Errorf("card %q did not sleep: %v", card.Nick, err)
 			}
 			t, err := target(c, card.WorkspaceID, &card)

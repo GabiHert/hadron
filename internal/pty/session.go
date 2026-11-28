@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -297,6 +298,17 @@ func (s *Session) IdleFor() time.Duration {
 	return time.Since(last)
 }
 
+// InputIdleFor is how long since the last input was written (the user's keystrokes in the Terminal
+// tab, a sent message, a nudge), or -1 when it never got any.
+func (s *Session) InputIdleFor() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastIn.IsZero() {
+		return -1
+	}
+	return time.Since(s.lastIn)
+}
+
 // SetWaiting marks the session as waiting on the user (an open question), or clears it. The chat
 // layer calls it.
 func (s *Session) SetWaiting(waiting bool) {
@@ -347,12 +359,18 @@ func (s *Session) Size() (cols, rows int) {
 	return s.cols, s.rows
 }
 
-// Write sends raw input, such as the user's keystrokes from the attached terminal.
+// Write sends raw input, such as the user's keystrokes from the attached terminal. The terminal's
+// own replies (a focus change, a cursor position or device report) are passed on but are not
+// input: they do not reset the idle clocks.
 func (s *Session) Write(data []byte) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	return s.writeFrames(chunk(string(data)))
+	return s.writeInput(chunk(string(data)), !terminalReport.Match(data))
 }
+
+// terminalReport matches what a terminal sends by itself: focus in and out (CSI I, CSI O), cursor
+// position and device attribute reports, and OSC replies (a colour query's answer).
+var terminalReport = regexp.MustCompile(`^(?:\x1b\[[IO]|\x1b\[\??\d+;\d+R|\x1b\[[?>=]?[\d;]*c|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$`)
 
 // Send types text into the session like a paste, then presses Enter when enter is true. The text is
 // framed as a bracketed paste when the child asked for the mode (a plain shell would print the
@@ -393,13 +411,18 @@ func (s *Session) Keys(keys []string) error {
 // Interrupt sends Ctrl-C.
 func (s *Session) Interrupt() error { return s.Keys([]string{"Ctrl-C"}) }
 
-func (s *Session) writeFrames(frames []string) error {
+func (s *Session) writeFrames(frames []string) error { return s.writeInput(frames, true) }
+
+// writeInput writes frames to the child; typed says it is input that counts as activity.
+func (s *Session) writeInput(frames []string, typed bool) error {
 	if s.isEnded() {
 		return ErrEnded
 	}
-	s.mu.Lock()
-	s.lastIn = time.Now()
-	s.mu.Unlock()
+	if typed {
+		s.mu.Lock()
+		s.lastIn = time.Now()
+		s.mu.Unlock()
+	}
 	for i, f := range frames {
 		if i > 0 {
 			time.Sleep(inputChunkGap)
