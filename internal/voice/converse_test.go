@@ -347,3 +347,103 @@ func TestAFinishedTurnIsSentAfterOnePointTwoSeconds(t *testing.T) {
 		t.Fatalf("ended after %v of quiet", time.Duration(n)*frameDur)
 	}
 }
+
+// playDuplex records what is played on it.
+type playDuplex struct {
+	fakeDuplex
+	mu     sync.Mutex
+	played [][]byte
+}
+
+func (d *playDuplex) Play(ctx context.Context, pcm []byte) error {
+	d.mu.Lock()
+	d.played = append(d.played, pcm)
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *playDuplex) plays() [][]byte {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([][]byte(nil), d.played...)
+}
+
+func TestASentTurnTicksAndASlowReplyGetsOneHoldingLine(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	d := &playDuplex{fakeDuplex: fakeDuplex{r: pr, closed: make(chan struct{})}}
+	hold := []byte("one-moment-pcm")
+	var mu sync.Mutex
+	var rendered []string
+	woke := 0
+	c := &Conversation{
+		Open:         func(ctx context.Context) (Duplex, error) { return d, nil },
+		Transcribers: func() []Transcriber { return []Transcriber{fixedText{"What needs me right now?"}} },
+		Send:         func(Binding, string) error { return nil },
+		Say:          func(string) {},
+		Render: func(ctx context.Context, text string) ([]byte, error) {
+			mu.Lock()
+			rendered = append(rendered, text)
+			mu.Unlock()
+			return hold, nil
+		},
+		Wake:      func() { mu.Lock(); woke++; mu.Unlock() },
+		HoldAfter: 300 * time.Millisecond,
+	}
+	if err := c.Start(Binding{WorkspaceID: "w1"}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop("")
+	waitFor(t, "the waiting lines to be rendered", func() bool { mu.Lock(); defer mu.Unlock(); return len(rendered) == len(holdLines) })
+	_, _ = pw.Write(frames(0.002, 20))
+	_, _ = pw.Write(frames(0.2, 20))
+	_, _ = pw.Write(frames(0.002, 60))
+	waitFor(t, "the tick", func() bool { p := d.plays(); return len(p) == 1 && len(p[0]) == len(tickPCM) })
+	mu.Lock()
+	if woke != 1 {
+		t.Fatal("the voice is woken when a turn is sent")
+	}
+	mu.Unlock()
+	// No reply yet: the microphone keeps running, and after HoldAfter one line is said, once.
+	for range 40 {
+		_, _ = pw.Write(frames(0.002, 1))
+		time.Sleep(frameDur)
+	}
+	p := d.plays()
+	if len(p) != 2 || string(p[1]) != string(hold) {
+		t.Fatalf("played %d sounds", len(p))
+	}
+}
+
+func TestAQuickReplyGetsNoHoldingLine(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	d := &playDuplex{fakeDuplex: fakeDuplex{r: pr, closed: make(chan struct{})}}
+	c := &Conversation{
+		Open:         func(ctx context.Context) (Duplex, error) { return d, nil },
+		Transcribers: func() []Transcriber { return []Transcriber{fixedText{"Is it done?"}} },
+		Send:         func(Binding, string) error { return nil },
+		Say:          func(string) {},
+		Render:       func(ctx context.Context, text string) ([]byte, error) { return []byte("hold"), nil },
+		HoldAfter:    300 * time.Millisecond,
+	}
+	if err := c.Start(Binding{WorkspaceID: "w1"}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop("")
+	_, _ = pw.Write(frames(0.002, 20))
+	_, _ = pw.Write(frames(0.2, 20))
+	_, _ = pw.Write(frames(0.002, 60))
+	waitFor(t, "the tick", func() bool { return len(d.plays()) == 1 })
+	// The planner answers at once.
+	if !c.Claims(Item{WorkspaceID: "w1", Source: EventPlannerReply}) {
+		t.Fatal("the reply is the conversation's")
+	}
+	for range 30 {
+		_, _ = pw.Write(frames(0.002, 1))
+		time.Sleep(frameDur)
+	}
+	if n := len(d.plays()); n != 1 {
+		t.Fatalf("a quick reply got a holding line: %d sounds", n)
+	}
+}

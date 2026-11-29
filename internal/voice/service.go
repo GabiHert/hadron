@@ -486,6 +486,14 @@ func (s *Service) speak(parent context.Context, it *Item) {
 	s.emit(st)
 }
 
+// Render makes text into a WAV file with the engines and options speech would use, without
+// playing it or queueing anything; the caller removes the file. Conversation mode renders its
+// short waiting lines ahead, so they play the moment they are needed.
+func (s *Service) Render(ctx context.Context, text string, opts SpeakOptions) (string, error) {
+	r := s.synthesize(ctx, &Item{ID: "render-" + uuid.NewString(), Text: text, Options: opts}, text, 0)
+	return r.path, r.err
+}
+
 // synthesize makes one piece with the first engine that works, skipping engines that failed
 // in the last EngineBackoff.
 func (s *Service) synthesize(ctx context.Context, it *Item, text string, n int) synthResult {

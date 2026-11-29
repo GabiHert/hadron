@@ -231,6 +231,18 @@ func (k *KokoroWorker) Synthesize(ctx context.Context, text string, opts SpeakOp
 		k.proc = nil
 		return err
 	}
+	k.armIdleLocked()
+	if reply.Error != "" {
+		return errors.New(reply.Error)
+	}
+	return nil
+}
+
+// armIdleLocked stops the worker after Idle without a line. Caller holds mu.
+func (k *KokoroWorker) armIdleLocked() {
+	if k.timer != nil {
+		k.timer.Stop()
+	}
 	idle := k.Idle
 	if idle <= 0 {
 		idle = 90 * time.Second
@@ -243,10 +255,24 @@ func (k *KokoroWorker) Synthesize(ctx context.Context, text string, opts SpeakOp
 			k.proc = nil
 		}
 	})
-	if reply.Error != "" {
-		return errors.New(reply.Error)
+}
+
+// Warm starts the worker now, when the voice is installed, so the next line does not wait for
+// it to load; it stops again after Idle as usual.
+func (k *KokoroWorker) Warm() {
+	if !k.Installed() {
+		return
 	}
-	return nil
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.proc == nil || k.proc.dead() {
+		p, err := startWorker(k.Bin, []string{"--model", k.ModelDir()}, k.Log)
+		if err != nil {
+			return
+		}
+		k.proc = p
+	}
+	k.armIdleLocked()
 }
 
 // PID is the worker's process while it runs, or 0.

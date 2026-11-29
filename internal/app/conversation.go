@@ -64,6 +64,27 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 			s := actions.VoiceSettings(st)
 			_, _, _ = a.voice.Enqueue(voice.Item{Text: text, Priority: voice.High, Source: "speak", Options: voice.SpeakOptions{Voices: s.VoicesFor(""), Speed: s.Speed}})
 		},
+		// The waiting lines ("One moment.") in the chosen voice, rendered when a conversation starts.
+		Render: func(ctx context.Context, text string) ([]byte, error) {
+			s := actions.VoiceSettings(st)
+			path, err := a.voice.Render(ctx, text, voice.SpeakOptions{Voices: s.VoicesFor(""), Speed: s.Speed})
+			if err != nil {
+				return nil, err
+			}
+			defer os.Remove(path)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			return voice.DuplexPCM(data, s.Volume)
+		},
+		// Only Hadron's own voice has a worker to load; the Mac voice needs nothing.
+		Wake: func() {
+			s := actions.VoiceSettings(st)
+			if s.KokoroURL == "" && voice.VoiceByID(s.Voice).Engine == "kokoro" {
+				a.kokoro.Warm()
+			}
+		},
 		OnState:  func(cs voice.ConversationState) { a.emit(eventConversation, cs) },
 		Idle:     5 * time.Minute,
 		Language: "en",

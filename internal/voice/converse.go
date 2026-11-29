@@ -2,9 +2,11 @@ package voice
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +36,14 @@ type Conversation struct {
 	Say func(text string)
 	// Interrupt says whether the user may talk over Hadron (barge-in); nil means yes.
 	Interrupt func() bool
+	// Render makes a short line into 24 kHz mono PCM ahead of time (DuplexPCM): the waiting
+	// lines are rendered when the conversation starts, so they play at once. Nil plays none.
+	Render func(ctx context.Context, text string) ([]byte, error)
+	// Wake gets the voice ready when a turn is sent, so the reply does not wait for it to load.
+	Wake func()
+	// HoldAfter is how long a turn waits for a reply before Hadron says a short line such as
+	// "One moment." (default 3.5 s); once per turn.
+	HoldAfter time.Duration
 	OnState   func(ConversationState)
 	// Idle ends a conversation with no speech and no reply for this long (default 5 minutes).
 	Idle     time.Duration
@@ -48,6 +58,58 @@ type Conversation struct {
 	waiting bool
 	last    time.Time
 	sentAt  time.Time
+	// d is the open Duplex; own counts Hadron's own sounds playing on it (tick, waiting line);
+	// holds are the rendered waiting lines; heldOn is true once this turn had one.
+	d      Duplex
+	own    int
+	holds  [][]byte
+	heldOn bool
+	turns  int
+}
+
+// holdLines are said while a reply takes a while, one per turn, in turn.
+var holdLines = []string{"One moment.", "Let me check.", "Just a second."}
+
+// defaultHoldAfter is how long a turn waits before a holding line.
+const defaultHoldAfter = 3500 * time.Millisecond
+
+// tickPCM is the soft tick played when a turn is sent: 70 ms of a 1.1 kHz tone with a quick
+// fade, quiet, at DuplexRate. It is shorter than speechStart, so it never starts an utterance.
+var tickPCM = func() []byte {
+	n := DuplexRate * 70 / 1000
+	b := make([]byte, 2*n)
+	for i := range n {
+		t := float64(i) / DuplexRate
+		env := math.Exp(-t*60) * math.Min(1, float64(i)/48)
+		v := 0.12 * env * math.Sin(2*math.Pi*1100*t)
+		binary.LittleEndian.PutUint16(b[2*i:], uint16(int16(v*32767)))
+	}
+	return b
+}()
+
+// playOwn plays one of Hadron's own sounds on the open Duplex; while it plays it counts as
+// Hadron speaking, so a microphone without echo cancellation does not take it for the user.
+func (c *Conversation) playOwn(ctx context.Context, pcm []byte) {
+	c.mu.Lock()
+	d := c.d
+	if d == nil || len(pcm) == 0 {
+		c.mu.Unlock()
+		return
+	}
+	c.own++
+	c.mu.Unlock()
+	go func() {
+		_ = d.Play(ctx, pcm)
+		c.mu.Lock()
+		c.own--
+		c.mu.Unlock()
+	}()
+}
+
+func (c *Conversation) ownPlaying() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.own > 0
 }
 
 // Binding is the chat a conversation talks to.
@@ -327,6 +389,22 @@ func (c *Conversation) Start(b Binding) error {
 	if c.Router != nil {
 		c.Router.Route(DuplexPlayer{D: d, OnLevel: c.OnLevel})
 	}
+	c.mu.Lock()
+	c.d, c.own, c.holds, c.heldOn = d, 0, nil, false
+	c.mu.Unlock()
+	if c.Render != nil {
+		go func() {
+			var holds [][]byte
+			for _, line := range holdLines {
+				if pcm, err := c.Render(ctx, line); err == nil && len(pcm) > 0 {
+					holds = append(holds, pcm)
+				}
+			}
+			c.mu.Lock()
+			c.holds = holds
+			c.mu.Unlock()
+		}()
+	}
 	c.set(func(s *ConversationState) { s.State = "listening" })
 	go c.loop(ctx, d, done)
 	return nil
@@ -347,6 +425,9 @@ func (c *Conversation) stop(say, errMsg string) {
 	}
 	cancel()
 	<-done
+	c.mu.Lock()
+	c.d, c.holds = nil, nil
+	c.mu.Unlock()
 	if c.Router != nil {
 		c.Router.Route(nil)
 	}
@@ -514,16 +595,17 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		}
 		now := c.now()
 		talking := c.speaking()
+		own := c.ownPlaying()
 		if talking && !wasSpeaking {
 			speakStart = now
 		}
-		if !talking && wasSpeaking {
+		if !(talking || own) && wasSpeaking {
 			speakEnd = now
 		}
-		wasSpeaking = talking
+		wasSpeaking = talking || own
 		rms := RMS(f)
 		interrupt := echo && (c.Interrupt == nil || c.Interrupt())
-		if talking && (!interrupt || now.Sub(speakStart) < bargeGuard) || !echo && now.Sub(speakEnd) < halfDuplexTail {
+		if talking && (!interrupt || now.Sub(speakStart) < bargeGuard) || !echo && (own || now.Sub(speakEnd) < halfDuplexTail) {
 			if ep.in {
 				dropProbe()
 			}
@@ -593,6 +675,23 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 			state = "speaking"
 		case waiting:
 			state = "thinking"
+		}
+		// A reply that takes a while gets one short line, so the silence is not a mystery.
+		holdAfter := c.HoldAfter
+		if holdAfter <= 0 {
+			holdAfter = defaultHoldAfter
+		}
+		if state == "thinking" && now.Sub(sentAt) > holdAfter {
+			c.mu.Lock()
+			var hold []byte
+			if !c.heldOn && len(c.holds) > 0 {
+				c.heldOn = true
+				hold = c.holds[(c.turns-1+len(c.holds))%len(c.holds)]
+			}
+			c.mu.Unlock()
+			if hold != nil {
+				c.playOwn(ctx, hold)
+			}
 		}
 		note := ""
 		if state == "thinking" && now.Sub(sentAt) > stillWaiting {
@@ -672,6 +771,12 @@ func (c *Conversation) handle(ctx context.Context, text string, err error, misse
 		return
 	}
 	c.mu.Lock()
-	c.waiting, c.last, c.sentAt = true, c.now(), c.now()
+	c.waiting, c.last, c.sentAt, c.heldOn = true, c.now(), c.now(), false
+	c.turns++
 	c.mu.Unlock()
+	// Heard: a soft tick at once, and the voice gets ready for the reply.
+	c.playOwn(ctx, tickPCM)
+	if c.Wake != nil {
+		go c.Wake()
+	}
 }

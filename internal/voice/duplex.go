@@ -299,6 +299,15 @@ func (p DuplexPlayer) Play(ctx context.Context, path string, volume float64) err
 	return p.D.Play(ctx, out)
 }
 
+// DuplexPCM turns a 16-bit WAV into what a Duplex plays: mono at DuplexRate, at volume.
+func DuplexPCM(wav []byte, volume float64) ([]byte, error) {
+	pcm, rate, ch := wavPCM16(wav)
+	if rate == 0 || ch == 0 {
+		return nil, errors.New("not a 16-bit PCM WAV")
+	}
+	return toDuplexPCM(pcm, rate, ch, min(max(volume, 0), 1)), nil
+}
+
 // toDuplexPCM mixes to mono, applies the volume and resamples to DuplexRate (linear: speech only).
 func toDuplexPCM(pcm []byte, rate, ch int, volume float64) []byte {
 	frames := len(pcm) / (2 * ch)
