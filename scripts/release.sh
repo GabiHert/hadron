@@ -84,7 +84,9 @@ git push -q origin "$BRANCH"
 git push -q origin "$tag"
 
 notes="Built and signed on the developer's Mac with make release."
-if ! codesign -dvv "$APP_PATH" 2>&1 | grep -q '^TeamIdentifier=[A-Z0-9]'; then
+if codesign -dvv "$APP_PATH" 2>&1 | grep -qx 'Authority=Hadron Local Signing'; then
+  notes="$notes Signed with the maintainer's local certificate and not notarized."
+elif ! codesign -dvv "$APP_PATH" 2>&1 | grep -q '^TeamIdentifier=[A-Z0-9]'; then
   notes="$notes Signed ad hoc and not notarized."
 fi
 prerelease=()

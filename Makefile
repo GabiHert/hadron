@@ -1,6 +1,6 @@
 # Build steps adapted from Deputy's Makefile (itself from Notted and github.com/brienze1/quant, MIT); see NOTICE.md.
 export PATH := $(HOME)/.gvm/pkgsets/go1.26.5/global/bin:$(HOME)/.gvm/gos/go1.26.5/bin:$(HOME)/.nvm/versions/node/v24.16.0/bin:$(PATH)
-.PHONY: dev build release test test-go test-fe voice-smoke stt mic tts
+.PHONY: dev build demo release test test-go test-fe voice-smoke stt mic tts
 APP := build/bin/Hadron.app
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
@@ -12,8 +12,14 @@ build: stt tts mic
 	MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS=-mmacosx-version-min=14.0 CGO_LDFLAGS=-mmacosx-version-min=14.0 wails build -platform darwin/arm64 -ldflags "-X github.com/GabiHert/hadron/internal/run.Version=$(VERSION)"
 	touch frontend/dist/.gitkeep
 	bash scripts/bundle-voice.sh $(APP)
+	if [ -n "$(DEMO)" ]; then bash scripts/demo-bundle.sh $(APP); fi
 	bash scripts/sign-bundle.sh $(APP)
-	bash scripts/check-bundle.sh $(APP)
+	DEMO=$(DEMO) bash scripts/check-bundle.sh $(APP)
+
+# make demo builds the same app as "Hadron Demo" (tech.bhlabs.hadron.demo), so a demo running beside
+# the installed Hadron has its own macOS permissions instead of taking the installed app's away.
+demo:
+	$(MAKE) build DEMO=1
 
 # make release builds Hadron, tags it and publishes a GitHub Release (see scripts/release.sh).
 # make release V=v0.1.0 picks the version; without V it is the next patch after the newest tag.
