@@ -159,7 +159,22 @@ func TestDictationCancel(t *testing.T) {
 }
 
 func TestCleanTranscript(t *testing.T) {
-	for in, want := range map[string]string{" Thank you. ": "", "[BLANK_AUDIO]": "", "you": "", "Thank you for the fix.": "Thank you for the fix.", "  ship   it ": "ship it"} {
+	for in, want := range map[string]string{
+		" Thank you. ": "", "[BLANK_AUDIO]": "", "you": "", "Thank you for the fix.": "Thank you for the fix.", "  ship   it ": "ship it",
+		// From a live test: music, a list dash, and a whisper loop.
+		"♪ To each day your name ♪": "",
+		"- Can you hear me?":        "Can you hear me?",
+		"I don't know what to do I don't know what to do I don't know what to do": "I don't know what to do",
+		"Check the tests. Check the tests. Check the tests.":                      "Check the tests.",
+		"(upbeat music) Open the pull request.":                                   "Open the pull request.",
+		"[Laughter] Ship it.":                                                     "Ship it.",
+		"Uh.":                                                                     "",
+		"Um, uh...":                                                               "",
+		// What must survive: words in brackets that are not sounds, and a real repeat of two.
+		"Merge it (the billing fix) now.": "Merge it (the billing fix) now.",
+		"No, no. Stop.":                   "No, no. Stop.",
+		"Uh, open the card.":              "Uh, open the card.",
+	} {
 		if got := CleanTranscript(in); got != want {
 			t.Errorf("CleanTranscript(%q) = %q, want %q", in, got, want)
 		}

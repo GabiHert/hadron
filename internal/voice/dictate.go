@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -203,18 +204,92 @@ func RMS(pcm []byte) float64 {
 
 // hallucinations are what Whisper is known to write for silence or noise; a transcript that is
 // only one of them is dropped.
-var hallucinations = []string{"thank you", "thanks for watching", "thank you for watching", "you", "bye", "[blank_audio]", "(silence)", "[silence]", "[music]", "(music)"}
+var hallucinations = []string{"thank you", "thanks for watching", "thank you for watching", "you", "bye", "[blank_audio]", "(silence)", "[silence]", "[music]", "(music)",
+	"please subscribe", "subscribe to my channel", "see you next time", "see you in the next video", "thanks for listening", "subtitles by the amara.org community"}
 
-// CleanTranscript trims whisper's output and drops known noise-only lines.
+// fillers are sounds, not words: a transcript of only these is dropped.
+var fillers = map[string]bool{"uh": true, "um": true, "umm": true, "uhm": true, "hmm": true, "hm": true, "mm": true, "mhm": true, "er": true, "erm": true, "ah": true, "oh": true}
+
+// soundTags are what whisper writes in brackets for sounds that are not speech.
+var soundTags = []string{"music", "applause", "laugh", "noise", "silence", "inaudible", "blank", "sigh", "cough", "breath", "static", "beep", "click", "typing", "background", "upbeat", "instrumental", "singing", "humming", "no audio", "no speech"}
+
+var (
+	bracketed  = regexp.MustCompile(`\[[^\]]*\]|\*[^*]*\*`)
+	parened    = regexp.MustCompile(`\([^)]*\)`)
+	musicLine  = regexp.MustCompile(`[♪♫🎵🎶][^♪♫🎵🎶]*[♪♫🎵🎶]?`)
+	bullet     = regexp.MustCompile(`^(?:[-–—•*>]+\s*)+`)
+	sentenceRe = regexp.MustCompile(`[^.!?]+[.!?]*`)
+)
+
+// CleanTranscript trims whisper's output and drops what is not the user's words: sound tags
+// ([music], (laughs)), sung lines between music notes, a leading list dash, a phrase or sentence
+// whisper repeated in a loop, and lines that are only noise ("Thank you.", "uh").
 func CleanTranscript(s string) string {
+	s = musicLine.ReplaceAllString(s, " ")
+	s = bracketed.ReplaceAllString(s, " ")
+	s = parened.ReplaceAllStringFunc(s, func(m string) string {
+		low := strings.ToLower(m)
+		for _, t := range soundTags {
+			if strings.Contains(low, t) {
+				return " "
+			}
+		}
+		return m
+	})
 	s = strings.Join(strings.Fields(s), " ")
+	s = bullet.ReplaceAllString(s, "")
+	s = collapseRepeats(s)
 	low := strings.ToLower(strings.Trim(s, " .!?,"))
 	for _, h := range hallucinations {
 		if low == strings.Trim(h, ".") {
 			return ""
 		}
 	}
+	onlyFillers := true
+	for _, w := range strings.Fields(low) {
+		if !fillers[strings.Trim(w, ".,!?")] {
+			onlyFillers = false
+			break
+		}
+	}
+	if onlyFillers {
+		return ""
+	}
 	return s
+}
+
+// collapseRepeats undoes whisper's loops: the same sentence several times in a row, or the same
+// run of words three or more times without punctuation ("I don't know what to do I don't know
+// what to do I don't know what to do"), is kept once.
+func collapseRepeats(s string) string {
+	norm := func(x string) string {
+		return strings.Join(strings.Fields(strings.ToLower(strings.Trim(x, " .,!?"))), " ")
+	}
+	var kept []string
+	for _, sent := range sentenceRe.FindAllString(s, -1) {
+		sent = strings.TrimSpace(sent)
+		if sent == "" {
+			continue
+		}
+		if len(kept) > 0 && norm(kept[len(kept)-1]) == norm(sent) {
+			continue
+		}
+		kept = append(kept, sent)
+	}
+	words := strings.Fields(strings.Join(kept, " "))
+	// A run of n words repeated three or more times in a row is kept once.
+	for n := 2; n <= 12 && n*3 <= len(words); n++ {
+		for i := 0; i+n*3 <= len(words); i++ {
+			reps := 1
+			for i+(reps+1)*n <= len(words) && norm(strings.Join(words[i+reps*n:i+(reps+1)*n], " ")) == norm(strings.Join(words[i:i+n], " ")) {
+				reps++
+			}
+			if reps >= 3 {
+				words = append(words[:i+n], words[i+reps*n:]...)
+			}
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // PCMToFloat converts s16le to samples in [-1, 1].
