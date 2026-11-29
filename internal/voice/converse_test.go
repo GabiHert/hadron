@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -97,7 +98,7 @@ func (f fixedText) Transcribe(ctx context.Context, pcm []byte, lang string) (str
 func TestConversationSendsWhatWasSaidAndEndsOnStop(t *testing.T) {
 	pr, pw := io.Pipe()
 	d := &fakeDuplex{r: pr, closed: make(chan struct{})}
-	text := "what needs me right now"
+	text := "What needs me right now?"
 	var mu sync.Mutex
 	var sent []string
 	var said []string
@@ -126,11 +127,11 @@ func TestConversationSendsWhatWasSaidAndEndsOnStop(t *testing.T) {
 	speak := func() {
 		_, _ = pw.Write(frames(0.002, 20))
 		_, _ = pw.Write(frames(0.2, 20))
-		_, _ = pw.Write(frames(0.002, 40))
+		_, _ = pw.Write(frames(0.002, 60))
 	}
 	go speak()
 	waitFor(t, "state", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
-	if sent[0] != "|what needs me right now" {
+	if sent[0] != "|What needs me right now?" {
 		t.Fatalf("sent %q", sent)
 	}
 	if c.State().State == "off" {
@@ -144,7 +145,7 @@ func TestConversationSendsWhatWasSaidAndEndsOnStop(t *testing.T) {
 		t.Fatal("a question elsewhere is held")
 	}
 	mu.Lock()
-	text = "stop"
+	text = "Stop."
 	mu.Unlock()
 	go speak()
 	waitFor(t, "state", func() bool { return c.State().State == "off" })
@@ -211,7 +212,7 @@ func TestWithoutEchoCancellationHadronIsNotInterrupted(t *testing.T) {
 	c := &Conversation{
 		Open:         func(ctx context.Context) (Duplex, error) { return d, nil },
 		Speech:       s,
-		Transcribers: func() []Transcriber { return []Transcriber{fixedText{"and the tests"}} },
+		Transcribers: func() []Transcriber { return []Transcriber{fixedText{"And the tests too."}} },
 		Send:         func(b Binding, text string) error { mu.Lock(); sent = append(sent, text); mu.Unlock(); return nil },
 		Say:          func(string) {},
 	}
@@ -227,7 +228,7 @@ func TestWithoutEchoCancellationHadronIsNotInterrupted(t *testing.T) {
 	speak := func() {
 		_, _ = pw.Write(frames(0.002, 20))
 		_, _ = pw.Write(frames(0.2, 30))
-		_, _ = pw.Write(frames(0.002, 40))
+		_, _ = pw.Write(frames(0.002, 60))
 	}
 	// Past the barge-in guard, where an echo-cancelled microphone would stop Hadron.
 	for range 30 {
@@ -248,4 +249,101 @@ func TestWithoutEchoCancellationHadronIsNotInterrupted(t *testing.T) {
 	}
 	go speak()
 	waitFor(t, "the user to be heard", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
+}
+
+func TestUnfinished(t *testing.T) {
+	for _, s := range []string{"Check the billing fix and", "So, uh", "I want to...", "Open the pull request for the", "Can you check", "Billing.", "I mean", "Look at the tests, and then."} {
+		if !Unfinished(s) {
+			t.Errorf("%q sounds unfinished", s)
+		}
+	}
+	for _, s := range []string{"Check the billing fix.", "What needs me right now?", "Yes.", "no", "Stop", "Open the pull request for review.", ""} {
+		if Unfinished(s) {
+			t.Errorf("%q sounds finished", s)
+		}
+	}
+}
+
+// scripted returns its texts in turn, then the last one again.
+type scripted struct {
+	mu    sync.Mutex
+	texts []string
+	calls int
+}
+
+func (s *scripted) Name() string { return "scripted" }
+func (s *scripted) Transcribe(ctx context.Context, pcm []byte, lang string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := min(s.calls, len(s.texts)-1)
+	s.calls++
+	return s.texts[i], nil
+}
+
+func TestAPauseMidThoughtDoesNotEndTheTurn(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	d := &fakeDuplex{r: pr, closed: make(chan struct{})}
+	stt := &scripted{texts: []string{"Check the billing fix and", "Check the billing fix and open the pull request."}}
+	var mu sync.Mutex
+	var sent, states []string
+	c := &Conversation{
+		Open:         func(ctx context.Context) (Duplex, error) { return d, nil },
+		Transcribers: func() []Transcriber { return []Transcriber{stt} },
+		Send:         func(b Binding, text string) error { mu.Lock(); sent = append(sent, text); mu.Unlock(); return nil },
+		Say:          func(string) {},
+		OnState: func(s ConversationState) {
+			mu.Lock()
+			if len(states) == 0 || states[len(states)-1] != s.State {
+				states = append(states, s.State)
+			}
+			mu.Unlock()
+		},
+	}
+	if err := c.Start(Binding{WorkspaceID: "w1"}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop("")
+	_, _ = pw.Write(frames(0.002, 20))
+	_, _ = pw.Write(frames(0.2, 30))
+	// A 1.5 s thinking pause after "and": longer than a finished turn waits, shorter than an
+	// unfinished one. Written one frame at a time, so the probe's answer lands inside it.
+	for range 50 {
+		_, _ = pw.Write(frames(0.002, 1))
+		time.Sleep(2 * time.Millisecond)
+	}
+	mu.Lock()
+	early := len(sent)
+	mu.Unlock()
+	if early != 0 {
+		t.Fatalf("half a sentence was sent: %q", sent)
+	}
+	_, _ = pw.Write(frames(0.2, 30))
+	_, _ = pw.Write(frames(0.002, 60))
+	waitFor(t, "the whole turn", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
+	mu.Lock()
+	defer mu.Unlock()
+	if sent[0] != "Check the billing fix and open the pull request." {
+		t.Fatalf("sent %q", sent)
+	}
+	if !slices.Contains(states, "ending") {
+		t.Fatalf("the orb never showed the grace window: %q", states)
+	}
+}
+
+func TestAFinishedTurnIsSentAfterOnePointTwoSeconds(t *testing.T) {
+	var e Endpointer
+	e.Push(frames(0.002, 1), 0.002, false)
+	for i := 0; i < speechStart+5; i++ {
+		e.Push(frames(0.2, 1), 0.2, false)
+	}
+	var got []byte
+	n := 0
+	for got == nil && n < 200 {
+		got, _ = e.Push(frames(0.002, 1), 0.002, false)
+		n++
+	}
+	if time.Duration(n)*frameDur != 1200*time.Millisecond {
+		t.Fatalf("ended after %v of quiet", time.Duration(n)*frameDur)
+	}
 }

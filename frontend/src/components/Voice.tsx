@@ -428,6 +428,7 @@ const TALK_LABEL: Record<api.ConversationView["state"], string> = {
   starting: "Starting…",
   listening: "Listening",
   hearing: "Listening",
+  ending: "Sending…",
   transcribing: "Thinking…",
   thinking: "Thinking…",
   speaking: "Speaking",
@@ -468,16 +469,16 @@ export function ConversationOrb() {
   if (!on) {
     return err ? createPortal(<div className="orbwrap" role="alert"><div className="orbnote bad">{err}</div></div>, document.body) : null;
   }
-  const level = t.state === "speaking" ? speechLevel : t.state === "hearing" || t.state === "listening" ? t.level : 0;
+  const level = t.state === "speaking" ? speechLevel : t.state === "hearing" || t.state === "listening" || t.state === "ending" ? t.level : 0;
   const who = t.binding?.card_id ? `Talking about ${t.binding.label}` : "Talking to the planner";
   return createPortal(
     <div className="orbwrap" role="status" aria-live="polite">
-      <button className={`orb ${t.state}`} style={{ ["--lv" as string]: String(Math.min(1, level)) }} aria-label="End the conversation" title="End the conversation (Esc)" onClick={() => void api.conversationStop()}>
+      <button className={`orb ${t.state}`} style={{ ["--lv" as string]: String(Math.min(1, level)), ["--grace" as string]: String(t.grace ?? 0) }} aria-label="End the conversation" title="End the conversation (Esc)" onClick={() => void api.conversationStop()}>
         <span className="orbcore" />
       </button>
       <div className="orbtext">
         <strong>{TALK_LABEL[t.state]}</strong>
-        <span>{t.note || (t.state === "listening" && !t.heard ? "Say something, then pause" : who)}</span>
+        <span>{t.note || (t.state === "ending" ? "Keep talking to add more" : t.state === "listening" && !t.heard ? "Say something, then pause" : who)}</span>
         {t.heard && (t.state === "thinking" || t.state === "transcribing") ? <q>{t.heard}</q> : null}
       </div>
     </div>,

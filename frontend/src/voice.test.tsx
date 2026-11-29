@@ -115,6 +115,11 @@ describe("conversation", () => {
     expect(screen.getByText("Listening")).toBeInTheDocument();
     // The header button now ends it.
     expect(screen.getAllByRole("button", { name: "End the conversation" })).toHaveLength(2);
+    // The grace window before a turn is sent says the user can carry on.
+    act(() => fireConversation({ state: "ending", level: 0, grace: 0.5, binding: { workspace_id: "w1", label: "the planner" } }));
+    expect(screen.getByText("Sending…")).toBeInTheDocument();
+    expect(screen.getByText("Keep talking to add more")).toBeInTheDocument();
+    expect(document.querySelector<HTMLElement>(".orb.ending")?.style.getPropertyValue("--grace")).toBe("0.5");
     act(() => fireConversation({ state: "thinking", level: 0, heard: "what needs me", binding: { workspace_id: "w1", label: "the planner" } }));
     expect(screen.getAllByText("Thinking…").length).toBeGreaterThan(0);
     expect(screen.getByText("what needs me")).toBeInTheDocument();

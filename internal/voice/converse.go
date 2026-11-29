@@ -61,10 +61,13 @@ type Binding struct {
 
 // ConversationState is what the orb shows.
 type ConversationState struct {
-	// State is off, starting, listening, hearing, transcribing, thinking or speaking.
+	// State is off, starting, listening, hearing, ending, transcribing, thinking or speaking.
+	// ending is the grace window before a turn is sent: speaking again carries it on.
 	State   string   `json:"state"`
 	Binding *Binding `json:"binding,omitempty"`
 	Level   float64  `json:"level"`
+	// Grace is how far the grace window has run, 0 to 1, while State is ending.
+	Grace float64 `json:"grace,omitempty"`
 	// Heard is the last thing the user said; Note a plain line such as "Still waiting".
 	Heard string `json:"heard,omitempty"`
 	Note  string `json:"note,omitempty"`
@@ -73,11 +76,18 @@ type ConversationState struct {
 
 // Turn-taking, in 30 ms frames of 16 kHz audio.
 const (
-	frameSamples  = 480
-	frameBytes    = frameSamples * 2
-	frameDur      = 30 * time.Millisecond
-	speechStart   = 8  // 240 ms of speech starts an utterance
-	speechEnd     = 27 // 810 ms of silence ends it
+	frameSamples = 480
+	frameBytes   = frameSamples * 2
+	frameDur     = 30 * time.Millisecond
+	speechStart  = 8  // 240 ms of speech starts an utterance
+	speechEnd    = 40 // 1.2 s of quiet ends a turn that sounds finished
+	// A turn that sounds unfinished ("…and", "so uh") waits this long instead.
+	speechEndLong = 83 // 2.5 s
+	// At probeFrames of quiet the turn so far is transcribed to judge whether it sounds finished.
+	probeFrames = 20 // 600 ms
+	// The last graceFrames before a turn ends show on the orb ("Sending…"); speaking again
+	// carries on the same turn.
+	graceFrames   = 20 // 600 ms
 	prerollFrames = 10 // 300 ms kept from before the start
 	maxUtterance  = 60 * time.Second
 	bargeGuard    = 600 * time.Millisecond
@@ -110,6 +120,9 @@ func IsEndPhrase(text string) bool {
 // Endpointer finds utterances in a stream of frames by loudness against a moving noise floor.
 // The microphone is echo-cancelled, so Hadron's own speech is mostly gone before it gets here.
 type Endpointer struct {
+	// EndAfter is how many quiet frames end the utterance; 0 means speechEnd. Reset clears it.
+	EndAfter int
+
 	floor   float64
 	loud    int
 	quiet   int
@@ -160,7 +173,7 @@ func (e *Endpointer) Push(frame []byte, rms float64, strict bool) (utterance []b
 	} else {
 		e.quiet++
 	}
-	if e.quiet >= speechEnd || time.Duration(len(e.buf)/frameBytes)*frameDur >= maxUtterance {
+	if e.quiet >= e.endAfter() || time.Duration(len(e.buf)/frameBytes)*frameDur >= maxUtterance {
 		out := append([]byte(nil), e.buf...)
 		e.Reset()
 		return out, false
@@ -168,10 +181,80 @@ func (e *Endpointer) Push(frame []byte, rms float64, strict bool) (utterance []b
 	return nil, true
 }
 
+func (e *Endpointer) endAfter() int {
+	if e.EndAfter > 0 {
+		return e.EndAfter
+	}
+	return speechEnd
+}
+
+// Quiet is how many quiet frames have passed in the current utterance.
+func (e *Endpointer) Quiet() int { return e.quiet }
+
+// Heard is a copy of the current utterance so far.
+func (e *Endpointer) Heard() []byte { return append([]byte(nil), e.buf...) }
+
 // Reset drops what was heard.
 func (e *Endpointer) Reset() {
-	e.in, e.loud, e.quiet = false, 0, 0
+	e.in, e.loud, e.quiet, e.EndAfter = false, 0, 0, 0
 	e.buf, e.pre = e.buf[:0], nil
+}
+
+// holdOn keeps an utterance open while its pause is being judged.
+const holdOn = 1 << 30
+
+// unfinishedEnds are last words that say the speaker is still mid-thought.
+var unfinishedEnds = map[string]bool{
+	"and": true, "but": true, "so": true, "or": true, "because": true, "cause": true, "then": true,
+	"uh": true, "um": true, "umm": true, "uhm": true, "er": true, "erm": true, "ah": true, "hmm": true,
+	"like": true, "the": true, "a": true, "an": true, "to": true, "of": true, "with": true, "for": true,
+	"if": true, "my": true, "your": true, "our": true, "also": true, "plus": true, "whether": true,
+	"and then": true, "i mean": true, "kind of": true, "sort of": true,
+}
+
+// shortAnswers are one-word turns that are complete on their own.
+var shortAnswers = map[string]bool{
+	"yes": true, "yeah": true, "yep": true, "no": true, "nope": true, "okay": true, "ok": true,
+	"sure": true, "thanks": true, "right": true, "correct": true, "exactly": true, "great": true,
+	"perfect": true, "done": true, "stop": true, "continue": true, "go": true, "please": true,
+}
+
+// Unfinished says whether a transcript sounds like the speaker paused mid-thought: it trails
+// off ("…", ",", "-"), has no closing punctuation, ends on a word such as "and", "so" or "uh",
+// or is a single word that is not an answer on its own.
+func Unfinished(text string) bool {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return false
+	}
+	for _, suf := range []string{"...", "…", ",", "-", "—", ":", ";"} {
+		if strings.HasSuffix(t, suf) {
+			return true
+		}
+	}
+	words := strings.Fields(strings.ToLower(strings.Map(func(r rune) rune {
+		if strings.ContainsRune(".,!?;:\"“”…", r) {
+			return ' '
+		}
+		return r
+	}, t)))
+	if len(words) == 0 {
+		return false
+	}
+	last := words[len(words)-1]
+	if len(words) == 1 && shortAnswers[last] {
+		return false
+	}
+	if !strings.ContainsAny(t[len(t)-1:], ".?!") {
+		return true
+	}
+	if unfinishedEnds[last] {
+		return true
+	}
+	if len(words) >= 2 && unfinishedEnds[words[len(words)-2]+" "+last] {
+		return true
+	}
+	return len(words) == 1 && !shortAnswers[last]
 }
 
 // ErrNoConversation is returned when ending a conversation that is not on.
@@ -376,6 +459,21 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		err  error
 	}
 	results := make(chan result, 4)
+	// A pause is judged by transcribing the turn so far (probe): a turn that sounds unfinished
+	// waits longer. The probe's text is sent as is when nothing more was said after it.
+	type probe struct {
+		seq  int
+		text string
+		err  error
+	}
+	probes := make(chan probe, 4)
+	var probeSeq int
+	var probing, probeDone bool
+	var probeText string
+	dropProbe := func() {
+		probeSeq++
+		probing, probeDone, probeText = false, false, ""
+	}
 	var ep Endpointer
 	var misses, pending int
 	var speakStart, speakEnd time.Time
@@ -383,7 +481,7 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 	// Without echo cancellation the microphone hears Hadron, so it is muted while Hadron speaks
 	// and a moment after (half-duplex): no barge-in, but the conversation still works.
 	echo := echoCancelled(d)
-	lastEmit := time.Time{}
+	lastEmit, lastState := time.Time{}, ""
 	for {
 		var f []byte
 		select {
@@ -392,6 +490,20 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		case r := <-results:
 			pending--
 			c.handle(ctx, r.text, r.err, &misses)
+			continue
+		case p := <-probes:
+			if p.seq != probeSeq || !ep.in {
+				continue
+			}
+			probing = false
+			switch {
+			case p.err != nil:
+				ep.EndAfter = speechEnd
+			case Unfinished(p.text):
+				ep.EndAfter, probeDone, probeText = speechEndLong, true, p.text
+			default:
+				ep.EndAfter, probeDone, probeText = speechEnd, true, p.text
+			}
 			continue
 		case f = <-frames:
 			if f == nil {
@@ -412,9 +524,29 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		rms := RMS(f)
 		interrupt := echo && (c.Interrupt == nil || c.Interrupt())
 		if talking && (!interrupt || now.Sub(speakStart) < bargeGuard) || !echo && now.Sub(speakEnd) < halfDuplexTail {
+			if ep.in {
+				dropProbe()
+			}
 			ep.Reset()
 		} else {
+			wasQuiet := ep.quiet
 			utt, inSpeech := ep.Push(f, rms, talking)
+			if ep.in && ep.quiet < wasQuiet && (probing || probeDone) {
+				// Speaking again in the grace window carries the same turn on.
+				dropProbe()
+				ep.EndAfter = 0
+			}
+			if ep.in && ep.quiet == probeFrames && !probing && !probeDone {
+				probing, ep.EndAfter = true, holdOn
+				seq, clip := probeSeq, ep.Heard()
+				go func() {
+					text, err := c.transcribe(ctx, clip)
+					select {
+					case probes <- probe{seq, text, err}:
+					case <-ctx.Done():
+					}
+				}()
+			}
 			if inSpeech && talking {
 				// Barge-in: the user talks over Hadron; the rest of the reply stays in the chat.
 				c.Speech.Stop(true)
@@ -427,24 +559,34 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 			}
 			if utt != nil && len(utt) >= int(minSpeech/frameDur)*frameBytes {
 				pending++
-				c.set(func(s *ConversationState) { s.State = "transcribing" })
+				c.set(func(s *ConversationState) { s.State, s.Grace = "transcribing", 0 })
+				known, text := probeDone, probeText
 				go func(pcm []byte) {
-					text, err := c.transcribe(ctx, pcm)
+					var err error
+					if !known {
+						text, err = c.transcribe(ctx, pcm)
+					}
 					select {
 					case results <- result{text, err}:
 					case <-ctx.Done():
 					}
 				}(utt)
 			}
+			if utt != nil {
+				dropProbe()
+			}
 		}
 		// What the orb shows.
 		c.mu.Lock()
 		waiting, last, sentAt := c.waiting, c.last, c.sentAt
 		c.mu.Unlock()
-		state := "listening"
+		state, grace := "listening", 0.0
 		switch {
 		case ep.in:
 			state = "hearing"
+			if end := ep.endAfter(); end != holdOn && ep.quiet > 0 && ep.quiet >= end-graceFrames {
+				state, grace = "ending", min(1, float64(ep.quiet-(end-graceFrames))/graceFrames)
+			}
 		case pending > 0:
 			state = "transcribing"
 		case talking:
@@ -456,11 +598,12 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		if state == "thinking" && now.Sub(sentAt) > stillWaiting {
 			note = "Still waiting for a reply…"
 		}
-		if now.Sub(lastEmit) >= 66*time.Millisecond {
-			lastEmit = now
+		// A new state shows at once; the level is throttled to about 15 updates a second.
+		if state != lastState || now.Sub(lastEmit) >= 66*time.Millisecond {
+			lastEmit, lastState = now, state
 			level := rms * 6
 			c.set(func(s *ConversationState) {
-				s.State, s.Level = state, min(1, level)
+				s.State, s.Level, s.Grace = state, min(1, level), grace
 				if note != "" || state != "thinking" {
 					s.Note = note
 				}

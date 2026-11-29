@@ -20,6 +20,7 @@ export namespace voice {
 	    state: string;
 	    binding?: Binding;
 	    level: number;
+	    grace?: number;
 	    heard?: string;
 	    note?: string;
 	    error?: string;
@@ -33,6 +34,7 @@ export namespace voice {
 	        this.state = source["state"];
 	        this.binding = this.convertValues(source["binding"], Binding);
 	        this.level = source["level"];
+	        this.grace = source["grace"];
 	        this.heard = source["heard"];
 	        this.note = source["note"];
 	        this.error = source["error"];

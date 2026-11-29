@@ -1005,9 +1005,12 @@ export const dictationStop = () => DictationStop();
 export const dictationCancel = () => DictationCancel();
 /** A hands-free conversation: what the orb shows. */
 export interface ConversationView {
-  state: "off" | "starting" | "listening" | "hearing" | "transcribing" | "thinking" | "speaking";
+  /** ending is the grace window before a turn is sent: speaking again carries it on. */
+  state: "off" | "starting" | "listening" | "hearing" | "ending" | "transcribing" | "thinking" | "speaking";
   binding?: { workspace_id: string; card_id?: string; label: string };
   level: number;
+  /** How far the grace window has run, 0 to 1, while state is ending. */
+  grace?: number;
   heard?: string;
   note?: string;
   error?: string;

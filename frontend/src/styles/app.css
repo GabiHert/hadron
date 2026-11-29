@@ -887,6 +887,7 @@ html,body,#root,.win{overflow:clip}
 .orb .orbcore{position:relative;width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.85);transform:scale(calc(.8 + var(--lv) * .6));transition:transform 70ms linear}
 .orb.listening::before{animation:orbbreathe 2.4s ease-in-out infinite}
 .orb.thinking::after,.orb.transcribing::after,.orb.starting::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid transparent;border-top-color:var(--acc);border-right-color:color-mix(in srgb,var(--acc) 40%,transparent);animation:orbspin 1s linear infinite}
+.orb.ending::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--acc) calc(var(--grace,0) * 360deg),transparent 0);-webkit-mask:radial-gradient(circle,transparent calc(50% - 2px),#000 calc(50% - 1px));mask:radial-gradient(circle,transparent calc(50% - 2px),#000 calc(50% - 1px));transition:background 70ms linear}
 .orb.speaking::before{background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--ok) 35%,white),var(--acc) 55%,color-mix(in srgb,var(--acc) 60%,black))}
 .orb:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 @keyframes orbbreathe{0%,100%{filter:brightness(1)}50%{filter:brightness(1.18)}}
