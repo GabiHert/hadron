@@ -7,6 +7,7 @@ import { themeActions } from "../theme";
 import { focusEl, onUIRequest, wsTabEl } from "../commands";
 import { DeleteWorkspace, RenameField, TabMenu } from "./WorkspaceManage";
 import type { TabMenuAt } from "./WorkspaceManage";
+import { MemoryButton } from "./Memory";
 
 export function formatVersion(v: string): string {
   if (!v) return "";
@@ -150,6 +151,7 @@ export function Header({ board, onNewWorkspace, onPalette, onFeedback, onSetting
         <button className="ws" onClick={onNewWorkspace} aria-label="New workspace"><Icon name="plus" size={14} /></button>
       </div>
       <div className="spacer" />
+      <MemoryButton board={board} />
       {updateSlot}
       <button className="ibtn" onClick={onFeedback} aria-label="Send feedback" title="Send feedback"><Icon name="bubble" /></button>
       <button className="ibtn" onClick={onPalette} aria-label="Command palette" title={withChord("Command palette", "palette.toggle")}><Icon name="search" /></button>

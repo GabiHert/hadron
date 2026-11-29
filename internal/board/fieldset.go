@@ -151,6 +151,17 @@ func setNative(tx *store.Store, card *domain.Card, name string, value any, res *
 		card.Assignee = s
 	case "stage":
 		card.Stage = s
+	case "priority":
+		p, err := domain.CheckPriority(s)
+		if err != nil {
+			return err
+		}
+		res.New = p
+		if res.Old == p {
+			return nil
+		}
+		card.Priority = p
+		return tx.Cards.Update(card)
 	case "key":
 		card.Key = s
 	default:

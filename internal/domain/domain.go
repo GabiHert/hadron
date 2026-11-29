@@ -4,6 +4,8 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -28,6 +30,30 @@ const (
 	// LivenessAsleep is a card whose session Hadron stopped to save memory; a message wakes it.
 	LivenessAsleep = "asleep"
 )
+
+// Card priorities. They decide which idle sessions sleep first to save memory: a high card never
+// sleeps on its own, a low one sleeps sooner and goes first under memory pressure.
+const (
+	PriorityHigh   = "high"
+	PriorityNormal = "normal"
+	PriorityLow    = "low"
+)
+
+// Priorities lists every valid priority, highest first.
+var Priorities = []string{PriorityHigh, PriorityNormal, PriorityLow}
+
+// CheckPriority returns a priority in its stored form (lowercase), or an error naming the valid
+// ones. An empty value is normal.
+func CheckPriority(p string) (string, error) {
+	p = strings.ToLower(strings.TrimSpace(p))
+	switch p {
+	case "":
+		return PriorityNormal, nil
+	case PriorityHigh, PriorityNormal, PriorityLow:
+		return p, nil
+	}
+	return "", fmt.Errorf("priority %q is not one of high, normal or low", p)
+}
 
 // Meta is on every row.
 type Meta struct {
@@ -91,6 +117,8 @@ type Card struct {
 	// Cwd is the folder the card's session runs in (a launch profile's worktree is made from it).
 	// Empty means the workspace root.
 	Cwd string `json:"cwd"`
+	// Priority is high, normal or low (PriorityHigh...). The user and the planner set it.
+	Priority string `json:"priority"`
 }
 
 // Session is one PTY process: a card's, or a workspace planner's (CardID empty).

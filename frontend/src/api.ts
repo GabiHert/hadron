@@ -64,7 +64,11 @@ export interface Card {
   model: string;
   /** The folder the card's session runs in; empty means the workspace root. */
   cwd?: string;
+  /** high never sleeps on its own; low sleeps after 10 idle minutes and first under memory pressure. */
+  priority?: Priority;
 }
+
+export type Priority = "high" | "normal" | "low";
 
 export interface AppStatus {
   version: string;
@@ -180,6 +184,7 @@ export const card_create = (a: {
   prompt?: string;
   model?: string;
   cwd?: string;
+  priority?: Priority;
 }) => call<Card>("card_create", a);
 export const card_update = (a: {
   card_id: string;
@@ -192,6 +197,7 @@ export const card_update = (a: {
   prompt?: string;
   model?: string;
   cwd?: string;
+  priority?: Priority;
 }) => call<Card & { note?: string }>("card_update", a);
 export const card_move = (a: { card_id: string; column_id: string; position?: number }) => call<Card>("card_move", a);
 export const card_archive = (a: { card_id: string; archived?: boolean }) => call<Card>("card_archive", a);
@@ -271,6 +277,9 @@ export interface SleepEntry {
   liveness: string;
   idle_seconds?: number;
   blocker?: string;
+  priority?: Priority;
+  /** bytes its process tree uses */
+  footprint?: number;
 }
 export interface SleepStatus {
   sleep_after_minutes: number;
@@ -281,6 +290,65 @@ export interface SleepStatus {
 }
 /** The sleep settings, the Mac's memory pressure, and every card session awake or asleep. */
 export const session_sleep_status = (a: { children?: boolean } = {}) => call<SleepStatus>("session_sleep_status", a);
+
+// ---- memory ----
+/** One measured process; sizes are physical footprint in bytes. */
+export interface MemProc {
+  pid: number;
+  ppid: number;
+  /** start time in microseconds: with the pid it names the process */
+  start: number;
+  name: string;
+  footprint: number;
+  peak: number;
+}
+/** A session's (or Hadron's) processes and their total. */
+export interface MemGroup {
+  session_id: string;
+  workspace_id: string;
+  card_id?: string;
+  kind: "card" | "planner" | "free" | "hadron";
+  name: string;
+  pid: number;
+  footprint: number;
+  peak: number;
+  procs: MemProc[];
+  count: number;
+}
+/** A process a session started that runs outside it now. */
+export interface MemLeftover extends MemProc {
+  session_id: string;
+  workspace_id: string;
+  card_id?: string;
+  kind: "card" | "planner" | "free";
+  owner: string;
+  total: number;
+  count: number;
+}
+export interface MemCard {
+  card_id: string;
+  workspace_id: string;
+  nick: string;
+  priority: Priority;
+  liveness: string;
+  footprint: number;
+  session?: MemGroup;
+  left: number;
+}
+export interface MemoryStatus {
+  at: string;
+  system: { total: number; available: number; wired: number; compressed: number; swap_total: number; swap_used: number; pressure: "normal" | "warning" | "critical" | "unknown" };
+  totals: { hadron: number; cards: number; sessions: number; left: number; board: number; others: number };
+  hadron: MemGroup;
+  cards: MemCard[];
+  sessions: MemGroup[];
+  left: MemLeftover[];
+  others: { name: string; footprint: number; count: number }[];
+}
+/** Where the Mac's memory goes: Hadron itself, each card, what cards left running, other apps. */
+export const memory_status = (a: { fresh?: boolean } = {}) => call<MemoryStatus>("memory_status", a);
+/** Stops one process a session left running, by its pid and start time. */
+export const process_stop = (a: { pid: number; start: number }) => call<{ stopped: MemLeftover; note: string }>("process_stop", a);
 /** One row of a Claude Code menu on a card's terminal. */
 export interface MenuOption {
   number?: number;

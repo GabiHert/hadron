@@ -13,6 +13,8 @@ import { attrEsc } from "../commands";
 import { unseen } from "../state/foldSeen";
 import { EMPTY, KEY_PATH, MODEL_PATH, STAGE_PATH, tagClass, tagColor, useChipColors } from "../state/chipColors";
 import type { ChipColors } from "../api";
+import { useCardMemory } from "../state/useMemory";
+import { CardMem, PriorityMark } from "./Memory";
 
 interface Props {
   board: BoardState;
@@ -392,6 +394,7 @@ interface FaceProps {
 
 export function CardFace({ card: c, question, chips, model, colors = EMPTY, selected, dragging, onOpen, onDragStart, onDragEnd, onDrop }: FaceProps) {
   const keyColor = c.key ? tagColor(colors, KEY_PATH, c.key) : null;
+  const mem = useCardMemory(c.id);
   return (
     <button
       draggable
@@ -411,12 +414,14 @@ export function CardFace({ card: c, question, chips, model, colors = EMPTY, sele
     >
       <span className="l1">
         <span className={`dot ${c.liveness}${c.liveness === "working" ? " pulse" : ""}`} title={c.liveness} />
+        <PriorityMark priority={c.priority} />
         <span className={"key" + (keyColor ? " " + tagClass(keyColor) : "")} title={c.key || `~${c.nick}`}>{c.key || `~${c.nick}`}</span>
         {question ? (
           <span className={"pill " + (question.kind === "approval" ? "bad" : "warn")}>{question.kind === "approval" ? "approval" : `Q-${String(question.seq).padStart(2, "0")}`}</span>
         ) : null}
         <span className="spacer" />
         {c.assignee && c.assignee !== "You" ? <span className="hint" title={c.assignee}>{c.assignee}</span> : null}
+        <CardMem mem={mem} />
       </span>
       <span className="nick">{c.nick}</span>
       {question ? <span className="q">{short(question.text, 90)}</span> : null}

@@ -110,6 +110,11 @@
         "name": "cwd",
         "required": false,
         "type": "string"
+      },
+      {
+        "name": "priority",
+        "required": false,
+        "type": "string"
       }
     ]
   },
@@ -442,6 +447,11 @@
       },
       {
         "name": "cwd",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "priority",
         "required": false,
         "type": "string"
       }
@@ -2187,6 +2197,17 @@
     "fields": null
   },
   {
+    "name": "memory_status",
+    "mutates": false,
+    "fields": [
+      {
+        "name": "fresh",
+        "required": false,
+        "type": "boolean"
+      }
+    ]
+  },
+  {
     "name": "models_list",
     "mutates": false,
     "fields": [
@@ -2485,6 +2506,22 @@
         "name": "workspace_id",
         "required": false,
         "type": "string"
+      }
+    ]
+  },
+  {
+    "name": "process_stop",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "pid",
+        "required": true,
+        "type": "number"
+      },
+      {
+        "name": "start",
+        "required": true,
+        "type": "number"
       }
     ]
   },

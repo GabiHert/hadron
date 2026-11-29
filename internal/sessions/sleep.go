@@ -42,6 +42,43 @@ const (
 // sleep. Two minutes slept sessions the user had just been reading or was about to answer.
 const GuardMinIdle = 30 * time.Minute
 
+// LowIdle is how long a low-priority card's session must be quiet before it sleeps, both on its own
+// (when the sleep_after setting is longer) and under memory pressure.
+const LowIdle = 10 * time.Minute
+
+// priorityOf is a card's priority, normal when it was never set.
+func priorityOf(c domain.Card) string {
+	if c.Priority == "" {
+		return domain.PriorityNormal
+	}
+	return c.Priority
+}
+
+// idleAfter is how long a card's session must be quiet before the idle timer puts it to sleep:
+// never for a high card, at most LowIdle for a low one, the setting for the rest.
+func idleAfter(c domain.Card, after time.Duration) time.Duration {
+	switch priorityOf(c) {
+	case domain.PriorityHigh:
+		return 0
+	case domain.PriorityLow:
+		return min(after, LowIdle)
+	}
+	return after
+}
+
+// footprint is the memory a session's process tree uses, in bytes, or 0 when it is not known.
+func (s *Service) footprint(row domain.Session) uint64 {
+	f := s.footprintFn.Load()
+	if f == nil {
+		return 0
+	}
+	return (*f)(row.ID)
+}
+
+// SetFootprint sets how the guard reads the memory of a session's process tree, in bytes: the
+// app's memory sampler. Tests set a fake one.
+func (s *Service) SetFootprint(f func(sessionID string) uint64) { s.footprintFn.Store(&f) }
+
 // DefaultInputQuiet is how long since the last input (keystrokes in the Terminal tab, a message
 // sent to it) before a session may sleep on its own.
 const DefaultInputQuiet = 15 * time.Minute
@@ -102,6 +139,8 @@ type Sleeper struct {
 	Idle time.Duration
 	// Blocker says why it cannot sleep now; empty when it can.
 	Blocker string
+	// Footprint is the memory its process tree uses, in bytes; 0 when not known.
+	Footprint uint64
 }
 
 // childBusy reports whether processes under pid are working.
@@ -191,7 +230,7 @@ func (s *Service) Sleepers(children bool) []Sleeper {
 		if err != nil {
 			continue
 		}
-		out = append(out, Sleeper{Session: row, Card: card, Idle: ps.IdleFor(), Blocker: s.blocker(row, ps, true)})
+		out = append(out, Sleeper{Session: row, Card: card, Idle: ps.IdleFor(), Blocker: s.blocker(row, ps, true), Footprint: s.footprint(row)})
 	}
 	if children {
 		for i := range out {
@@ -309,6 +348,7 @@ type trigger struct {
 	by       string // who called session_sleep
 	pressure int
 	after    time.Duration // the idle timer's setting, or the guard's minimum idle
+	priority string        // the card's priority, for the sleeps Hadron starts on its own
 }
 
 // sleep stops a session as asleep and waits until its row says so. Every sleep is logged, with or
@@ -336,6 +376,12 @@ func (s *Service) sleep(row domain.Session, ps *pty.Session, why string, idle ti
 	}
 	if tr.after > 0 {
 		kv = append(kv, "after", tr.after.String())
+	}
+	if tr.priority != "" {
+		kv = append(kv, "priority", tr.priority)
+	}
+	if fp := s.footprint(row); fp > 0 {
+		kv = append(kv, "footprint_mb", fp>>20)
 	}
 	s.cfg.Log.Event("session sleeps", kv...)
 	ps.Stop()
@@ -370,6 +416,15 @@ func sleepEvent(n sleepNote) string {
 		return "Asleep: the Mac was short of memory and this session was idle the longest." + wake
 	}
 	return "Asleep, as asked." + wake
+}
+
+// HumanBytes is a memory size for people: "410 MB", "2.3 GB".
+func HumanBytes(b uint64) string {
+	const mb, gb = 1 << 20, 1 << 30
+	if b >= gb {
+		return fmt.Sprintf("%.1f GB", float64(b)/gb)
+	}
+	return fmt.Sprintf("%d MB", (b+mb/2)/mb)
 }
 
 func humanMinutes(d time.Duration) string {
@@ -420,17 +475,18 @@ func (s *Service) SleepIdle() []Sleeper {
 	defer s.sweeping.Store(false)
 	var slept []Sleeper
 	for _, c := range s.Sleepers(false) {
-		if c.Blocker != "" || c.Idle < after {
-			continue
+		wait := idleAfter(c.Card, after)
+		if wait <= 0 || c.Blocker != "" || c.Idle < wait {
+			continue // a high card never sleeps on its own
 		}
 		if why := s.childBlocker(c.Session); why != "" {
 			continue
 		}
 		ps, ok := s.pty.Get(c.Session.ID)
-		if !ok || s.blocker(c.Session, ps, true) != "" || ps.IdleFor() < after {
+		if !ok || s.blocker(c.Session, ps, true) != "" || ps.IdleFor() < wait {
 			continue // it woke up while the children were sampled
 		}
-		s.sleep(c.Session, ps, SleepIdle, ps.IdleFor(), trigger{name: "idle timer", after: after})
+		s.sleep(c.Session, ps, SleepIdle, ps.IdleFor(), trigger{name: "idle timer", after: wait, priority: priorityOf(c.Card)})
 		slept = append(slept, c)
 	}
 	return slept
@@ -468,18 +524,9 @@ func (s *Service) GuardTick() GuardResult {
 	}
 	defer s.sweeping.Store(false)
 	all := s.Sleepers(false)
-	// Cards in Done or Backlog first, then the longest idle.
-	parked := map[string]bool{}
-	for _, c := range all {
-		if col, err := s.cfg.Store.Columns.Get(c.Card.ColumnID); err == nil && (col.Role == domain.RoleDone || col.Role == domain.RoleBacklog) {
-			parked[c.Card.ID] = true
-		}
-	}
-	sort.SliceStable(all, func(i, j int) bool {
-		if pi, pj := parked[all[i].Card.ID], parked[all[j].Card.ID]; pi != pj {
-			return pi
-		}
-		return all[i].Idle > all[j].Idle
+	SortForGuard(all, func(c domain.Card) bool {
+		col, err := s.cfg.Store.Columns.Get(c.ColumnID)
+		return err == nil && (col.Role == domain.RoleDone || col.Role == domain.RoleBacklog)
 	})
 	settle := s.cfg.GuardSettle
 	if settle <= 0 {
@@ -494,7 +541,13 @@ func (s *Service) GuardTick() GuardResult {
 			blocked = append(blocked, c)
 			continue
 		}
-		if c.Idle < s.guardMinIdle() {
+		if priorityOf(c.Card) == domain.PriorityHigh {
+			c.Blocker = BlockerHigh
+			blocked = append(blocked, c)
+			continue
+		}
+		minIdle := s.guardMinIdleFor(c.Card)
+		if c.Idle < minIdle {
 			recent++
 			continue
 		}
@@ -513,11 +566,11 @@ func (s *Service) GuardTick() GuardResult {
 			blocked = append(blocked, c)
 			continue
 		}
-		if ps.IdleFor() < s.guardMinIdle() {
+		if ps.IdleFor() < minIdle {
 			recent++
 			continue
 		}
-		s.sleep(c.Session, ps, SleepMemory, ps.IdleFor(), trigger{name: "memory guard", pressure: level, after: s.guardMinIdle()})
+		s.sleep(c.Session, ps, SleepMemory, ps.IdleFor(), trigger{name: "memory guard", pressure: level, after: minIdle, priority: priorityOf(c.Card)})
 		res.Slept = append(res.Slept, c)
 		time.Sleep(settle)
 		if res.Level = s.pressure(); res.Level < pty.PressureWarning {
@@ -567,6 +620,52 @@ func (s *Service) guardMinIdle() time.Duration {
 	return GuardMinIdle
 }
 
+// guardMinIdleFor is the guard's minimum quiet time for a card: shorter for a low one.
+func (s *Service) guardMinIdleFor(c domain.Card) time.Duration {
+	if priorityOf(c) == domain.PriorityLow {
+		return min(s.guardMinIdle(), LowIdle)
+	}
+	return s.guardMinIdle()
+}
+
+// BlockerHigh is why the memory guard leaves a high-priority card awake.
+const BlockerHigh = "it has high priority, so Hadron never puts it to sleep on its own"
+
+// priorityRank orders priorities for the guard: low sleeps first.
+func priorityRank(c domain.Card) int {
+	switch priorityOf(c) {
+	case domain.PriorityLow:
+		return 0
+	case domain.PriorityHigh:
+		return 2
+	}
+	return 1
+}
+
+// SortForGuard orders sessions the way the memory guard tries them: low priority first, then
+// normal (high ones never sleep on their own); within a priority, cards in Done or Backlog
+// (parked) first; then the largest memory first, so fewer sessions need to sleep; then the
+// longest idle.
+func SortForGuard(all []Sleeper, parked func(domain.Card) bool) {
+	park := make(map[string]bool, len(all))
+	for _, c := range all {
+		park[c.Card.ID] = parked != nil && parked(c.Card)
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if ra, rb := priorityRank(a.Card), priorityRank(b.Card); ra != rb {
+			return ra < rb
+		}
+		if pa, pb := park[a.Card.ID], park[b.Card.ID]; pa != pb {
+			return pa
+		}
+		if a.Footprint != b.Footprint {
+			return a.Footprint > b.Footprint
+		}
+		return a.Idle > b.Idle
+	})
+}
+
 // GuardNotices are the chat lines a guard run leaves, one per workspace: the planner's channel gets
 // it, and the planner is told.
 func GuardNotices(res GuardResult) map[string]string {
@@ -574,11 +673,28 @@ func GuardNotices(res GuardResult) map[string]string {
 	level := pty.PressureName(res.Level)
 	if len(res.Slept) > 0 {
 		by := map[string][]string{}
+		freed := map[string]uint64{}
 		for _, c := range res.Slept {
-			by[c.Session.WorkspaceID] = append(by[c.Session.WorkspaceID], c.Card.Nick)
+			name := c.Card.Nick
+			var notes []string
+			if p := priorityOf(c.Card); p != domain.PriorityNormal {
+				notes = append(notes, p+" priority")
+			}
+			if c.Footprint > 0 {
+				notes = append(notes, HumanBytes(c.Footprint))
+				freed[c.Session.WorkspaceID] += c.Footprint
+			}
+			if len(notes) > 0 {
+				name += " (" + strings.Join(notes, ", ") + ")"
+			}
+			by[c.Session.WorkspaceID] = append(by[c.Session.WorkspaceID], name)
 		}
 		for ws, names := range by {
-			out[ws] = fmt.Sprintf("The Mac is short of memory, so Hadron put these idle sessions to sleep, longest idle first: %s. A message to one wakes it.", strings.Join(names, ", "))
+			line := fmt.Sprintf("The Mac is short of memory, so Hadron put these idle sessions to sleep, low priority first: %s.", strings.Join(names, ", "))
+			if f := freed[ws]; f > 0 {
+				line += fmt.Sprintf(" That frees about %s.", HumanBytes(f))
+			}
+			out[ws] = line + " A message to one wakes it."
 		}
 		return out
 	}
@@ -620,6 +736,8 @@ func awakeReason(blocker string) string {
 	switch {
 	case blocker == "":
 		return "Kept awake"
+	case blocker == BlockerHigh:
+		return "High priority"
 	case strings.HasPrefix(blocker, "it is working"):
 		return "Working"
 	case strings.Contains(blocker, "question"):

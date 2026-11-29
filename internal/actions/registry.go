@@ -25,6 +25,7 @@ import (
 	"github.com/GabiHert/hadron/internal/sessions"
 	"github.com/GabiHert/hadron/internal/store"
 	"github.com/GabiHert/hadron/internal/update"
+	"github.com/GabiHert/hadron/internal/usage"
 	"github.com/GabiHert/hadron/internal/voice"
 )
 
@@ -121,6 +122,9 @@ type Deps struct {
 	PlaySound func(kind string, volume float64) error
 	// Quit quits Hadron past the quit guard. It may be nil, as in tests.
 	Quit func()
+	// Usage measures memory per session and card. It may be nil, as in most tests: memory_status
+	// then fails with a clear error.
+	Usage *usage.Sampler
 	// Voice speaks. It may be nil, as in most tests: nothing is spoken then. VoiceDone gathers
 	// finished cards into one line; it may be nil too.
 	Voice     *voice.Service
