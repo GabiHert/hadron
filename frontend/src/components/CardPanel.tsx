@@ -11,7 +11,7 @@ import { ChatThread } from "./Chat";
 import { Composer } from "./Composer";
 import { SessionTerminal } from "./SessionTerminal";
 import { LinksTab, useLinks } from "./LinksTab";
-import { Icon, closeOnEscape } from "./ui";
+import { AnchoredMenu, Icon, closeOnEscape } from "./ui";
 import { AutoText } from "./PromptsTab";
 import { ModelOptions, useModels } from "./ModelsTab";
 import { effectiveModel } from "../state/useBoard";
@@ -124,7 +124,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
           <div style={{ position: "relative" }}>
             <button ref={menuBtn} className="ibtn" style={{ width: 26, height: 26 }} onClick={() => setMenu(!menu)} aria-label="Card actions" aria-expanded={menu} title={withChord("Card actions", "card.edit")}><Icon name="dots" size={14} /></button>
             {menu ? (
-              <div className="menu" onKeyDown={closeOnEscape(() => setMenu(false), menuBtn)}>
+              <AnchoredMenu anchor={menuBtn} label="Card actions" onKeyDown={closeOnEscape(() => setMenu(false), menuBtn)}>
                 <label>Nickname<input className="in" value={nick} onChange={(e) => setNick(e.target.value)} id="card-nick" /></label>
                 <label>Assignee<input className="in" value={assignee} onChange={(e) => setAssignee(e.target.value)} id="card-assignee" /></label>
                 <label>Folder<input className="in mono" value={cwd} placeholder={ws.root} onChange={(e) => setCwd(e.target.value)} id="card-cwd" aria-label="Card folder" /></label>
@@ -142,7 +142,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
                 <WatchInGroup board={board} card={c} />
                 <button className="btn sm" title={withChord("Archive card", "card.archive")} onClick={() => { void actions.archiveCard(c.id); setMenu(false); }}>Archive card</button>
                 <button className="btn sm danger" onClick={() => { if (window.confirm(`Delete ${c.nick}? Its sessions, questions and links go with it. This cannot be undone.`)) void actions.deleteCard(c.id); setMenu(false); }}>Delete card</button>
-              </div>
+              </AnchoredMenu>
             ) : null}
           </div>
           <div className="seg" role="tablist" aria-label="Card view" data-tour="card-view">

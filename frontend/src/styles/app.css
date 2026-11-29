@@ -115,6 +115,7 @@ button.rail.needs{border-color:color-mix(in srgb,var(--bad) 55%,var(--border))}
 .rbadge.bad{background:var(--bad)}
 .menu{position:absolute;top:30px;right:0;z-index:20;width:230px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);padding:10px;display:flex;flex-direction:column;gap:8px}
 .menu label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--fg2)}
+.menu.anchored{position:fixed;right:auto;z-index:1000;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;text-align:left}
 /* card panel */
 .cpanel{width:450px;flex:none;border-left:1px solid var(--border);background:var(--card);display:flex;flex-direction:column;min-height:0}
 .cph{padding:10px 16px 0;display:flex;flex-direction:column;gap:3px}
@@ -848,10 +849,19 @@ html,body,#root,.win{overflow:clip}
 .dictsec{position:absolute;bottom:-12px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--fg3)}
 /* The chat header's speaker and its popover. */
 .vbtn{position:relative;display:inline-flex;align-items:center}
-.vbtn .ibtn{width:26px;height:26px}
+.vbtn{height:30px;border-radius:6px}
+.vbtn .ibtn{height:30px;width:26px;border-radius:6px 0 0 6px}
+.vbtn .ibtn svg{display:block}
+/* One split button: hover or an open menu lights the pair together, never one half as its own capsule. */
+.vbtn:hover,.vbtn:has(.vchev[aria-expanded="true"]){background:var(--sel)}
+.vbtn .ibtn:hover,.vbtn .ibtn[aria-expanded="true"]{background:transparent}
+:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn{border-radius:99px;border:1px solid transparent}
+:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn:hover,:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn:has(.vchev[aria-expanded="true"]){background:var(--bubble);border-color:var(--glass-border);box-shadow:var(--bubble-shadow)}
+:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn .ibtn,:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn .ibtn:hover,:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn .ibtn[aria-expanded="true"]{border-radius:0;background:transparent;border-color:transparent;box-shadow:none}
+.vbtn .ibtn{height:28px}
 .vbtn .ibtn.on{color:var(--acc)}
 .vbtn .ibtn.muted{color:var(--fg3)}
-.vbtn .vchev{width:14px;margin-left:-4px;color:var(--fg3)}
+.vbtn .ibtn.vchev{width:16px;margin-left:-2px;border-radius:0 6px 6px 0;color:var(--fg3)}
 .vmeter{display:inline-flex;align-items:center;gap:2px;height:16px}
 .vmeter i{display:block;width:3px;border-radius:2px;background:var(--acc);transition:height 60ms linear}
 @media (prefers-reduced-motion:reduce){.vmeter i{transition:none}}

@@ -22,6 +22,8 @@ for its "What's new" window.
 - Dictation: hold the mic button in any chat, or hold ⌥Space while typing, and what you say goes into the message for you to send. It runs on this Mac and gets ready by itself the first time. Hadron stops talking while you dictate and listens only while you hold.
 
 ### Fixed
+- The speaker button and its arrow in a chat header line up as one button, the same height as the buttons beside it.
+- The "…" menus at the top of the planner and of a card open fully inside the window instead of being cut off at the panel's edge.
 - Hadron stops asking again and again for access to your Documents folder and microphone. After this update it asks one last time, then keeps your answer across updates.
 
 ## [0.2.47] - 2026-11-28

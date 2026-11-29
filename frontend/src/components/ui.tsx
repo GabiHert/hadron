@@ -1,3 +1,6 @@
+import { useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+
 /** The Colored collision mark. The dark variant shows on dark themes, the light one on light themes (see .logo-dark and .logo-light in app.css). */
 export function Logo({ size = 22 }: { size?: number }) {
   return (
@@ -75,4 +78,55 @@ export function closeOnEscape(close: () => void, opener?: { current: HTMLElement
     close();
     opener?.current?.focus();
   };
+}
+
+/** Where a popover opened from anchor goes: under it, right-aligned to it, and kept inside the
+ * anchor's panel (an aside, section or [data-zone]) and the window, so no part is cut off. */
+export type AnchorBox = { left: number; top: number; width: number; maxHeight: number };
+export function useAnchorBox(anchor: RefObject<HTMLElement>, width: number): AnchorBox | null {
+  const [box, setBox] = useState<AnchorBox | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current;
+      if (!a) return;
+      // A button that is not on screen (its panel folded away) shows no popover.
+      if (a.checkVisibility && !a.checkVisibility()) {
+        setBox(null);
+        return;
+      }
+      const r = a.getBoundingClientRect();
+      const host = a.closest("aside, section, [data-zone]")?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+      const pad = 8;
+      const lo = Math.max(host.left, 0) + pad;
+      const hi = Math.min(host.right, window.innerWidth) - pad;
+      const w = Math.max(160, Math.min(width, hi - lo));
+      const left = Math.max(lo, Math.min(r.right - w, hi - w));
+      const top = r.bottom + 4;
+      const bottom = Math.min(host.bottom, window.innerHeight) - pad;
+      setBox({ left, top, width: w, maxHeight: Math.max(120, bottom - top) });
+    };
+    place();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    const host = anchor.current?.closest("aside, section, [data-zone]");
+    if (host) ro?.observe(host);
+    if (anchor.current) ro?.observe(anchor.current);
+    window.addEventListener("resize", place);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [anchor, width]);
+  return box;
+}
+
+/** A panel header's menu (the "…" menus), placed with useAnchorBox so it never sits under the
+ * panel's edge or behind the sidebar. */
+export function AnchoredMenu({ anchor, width = 230, label, children, onKeyDown }: { anchor: RefObject<HTMLElement>; width?: number; label: string; children: ReactNode; onKeyDown?: (e: React.KeyboardEvent) => void }) {
+  const box = useAnchorBox(anchor, width);
+  return createPortal(
+    <div className="menu anchored" role="dialog" aria-label={label} onKeyDown={onKeyDown} style={box ? { left: box.left, top: box.top, width: box.width, maxHeight: box.maxHeight } : { visibility: "hidden" }}>
+      {children}
+    </div>,
+    document.body,
+  );
 }

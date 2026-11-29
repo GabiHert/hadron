@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import * as api from "../api";
 import type { Message, VoiceSettings, VoiceState } from "../api";
 import { HadronOrb, type OrbMode } from "./HadronOrb";
-import { Icon } from "./ui";
+import { Icon, useAnchorBox } from "./ui";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -134,38 +134,7 @@ function Meter({ level }: { level: number }) {
  * of everything (a portal), so the composer never covers it.
  */
 function Popover({ anchor, pop, label, width, children, onKeyDown }: { anchor: RefObject<HTMLElement>; pop: RefObject<HTMLDivElement>; label: string; width: number; children: ReactNode; onKeyDown?: (e: React.KeyboardEvent) => void }) {
-  const [box, setBox] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
-  useLayoutEffect(() => {
-    const place = () => {
-      const a = anchor.current;
-      if (!a) return;
-      const r = a.getBoundingClientRect();
-      // A button that is not on screen (its panel folded away) shows no popover.
-      if (a.checkVisibility && !a.checkVisibility()) {
-        setBox(null);
-        return;
-      }
-      const host = a.closest("aside, section, [data-zone]")?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight);
-      const pad = 8;
-      const lo = Math.max(host.left, 0) + pad;
-      const hi = Math.min(host.right, window.innerWidth) - pad;
-      const w = Math.max(160, Math.min(width, hi - lo));
-      const left = Math.max(lo, Math.min(r.right - w, hi - w));
-      const top = r.bottom + 4;
-      const bottom = Math.min(host.bottom, window.innerHeight) - pad;
-      setBox({ left, top, width: w, maxHeight: Math.max(120, bottom - top) });
-    };
-    place();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    const host = anchor.current?.closest("aside, section, [data-zone]");
-    if (host) ro?.observe(host);
-    if (anchor.current) ro?.observe(anchor.current);
-    window.addEventListener("resize", place);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener("resize", place);
-    };
-  }, [anchor, width]);
+  const box = useAnchorBox(anchor, width);
   return createPortal(
     <div ref={pop} className="vpop" role="dialog" aria-label={label} onKeyDown={onKeyDown} style={box ? { left: box.left, top: box.top, width: box.width, maxHeight: box.maxHeight } : { visibility: "hidden" }}>
       {children}
