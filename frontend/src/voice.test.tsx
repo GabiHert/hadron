@@ -150,6 +150,8 @@ describe("conversation", () => {
     await user.click(screen.getByRole("button", { name: "Talk to the planner" }));
     expect(mocks.conversationStart).toHaveBeenCalledWith(expect.any(String), "", "the planner");
     await waitFor(() => expect(document.querySelector(".orb")).toHaveClass("listening"));
+    // The live hadron's canvas sits in the orb; without WebGL or 2D (as here) the CSS orb draws it.
+    await waitFor(() => expect(document.querySelector(".orb canvas.orbgl")).toHaveAttribute("data-orb", "none"));
     expect(screen.getByText("Listening")).toBeInTheDocument();
     // The header button now ends it.
     expect(screen.getAllByRole("button", { name: "End the conversation" })).toHaveLength(2);

@@ -894,6 +894,10 @@ select.vdev{min-width:0;max-width:170px;text-overflow:ellipsis}
 .orb.ending::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--acc) calc(var(--grace,0) * 360deg),transparent 0);-webkit-mask:radial-gradient(circle,transparent calc(50% - 2px),#000 calc(50% - 1px));mask:radial-gradient(circle,transparent calc(50% - 2px),#000 calc(50% - 1px));transition:background 70ms linear}
 .orb.speaking::before{background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--ok) 35%,white),var(--acc) 55%,color-mix(in srgb,var(--acc) 60%,black))}
 .orb:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+/* The live hadron (HadronOrb) draws the orb when the canvas can; the CSS orb above is its fallback. */
+.orb .orbgl{position:absolute;left:-10px;top:-10px;width:72px;height:72px;pointer-events:none}
+.orb:has(.orbgl:not([data-orb="none"]))::before,.orb:has(.orbgl:not([data-orb="none"])) .orbcore{display:none}
+.orb:has(.orbgl:not([data-orb="none"])):is(.thinking,.transcribing)::after{display:none}
 @keyframes orbbreathe{0%,100%{filter:brightness(1)}50%{filter:brightness(1.18)}}
 @keyframes orbspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.orb::before,.orb::after,.orb .orbcore{animation:none!important;transition:none}}

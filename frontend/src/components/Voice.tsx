@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from "react-dom";
 import * as api from "../api";
 import type { Message, VoiceSettings, VoiceState } from "../api";
+import { HadronOrb, type OrbMode } from "./HadronOrb";
 import { Icon } from "./ui";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -500,6 +501,18 @@ const TALK_LABEL: Record<api.ConversationView["state"], string> = {
   speaking: "Speaking",
 };
 
+/** What the live hadron shows for each conversation state. */
+const ORB_MODE: Record<api.ConversationView["state"], OrbMode> = {
+  off: "idle",
+  starting: "idle",
+  listening: "listening",
+  hearing: "listening",
+  ending: "listening",
+  transcribing: "thinking",
+  thinking: "thinking",
+  speaking: "speaking",
+};
+
 /**
  * The orb: floats over the window while a conversation runs and shows whether Hadron listens,
  * thinks or speaks. A click on it, or Esc, ends the conversation.
@@ -540,6 +553,7 @@ export function ConversationOrb() {
   return createPortal(
     <div className="orbwrap" role="status" aria-live="polite">
       <button className={`orb ${t.state}`} style={{ ["--lv" as string]: String(Math.min(1, level)), ["--grace" as string]: String(t.grace ?? 0) }} aria-label="End the conversation" title="End the conversation (Esc)" onClick={() => void api.conversationStop()}>
+        <HadronOrb className="orbgl" mode={ORB_MODE[t.state]} level={Math.min(1, level)} />
         <span className="orbcore" />
       </button>
       <div className="orbtext">
