@@ -26,6 +26,21 @@ type Duplex interface {
 	Close() error
 }
 
+// EchoCanceller is a Duplex that may run without echo cancellation: when this Mac's audio devices
+// cannot run Apple's voice processing, the helper starts without it.
+type EchoCanceller interface {
+	EchoCancelled() bool
+}
+
+// echoCancelled says whether d removes its own speech from the microphone; a Duplex that does
+// not say is taken to.
+func echoCancelled(d Duplex) bool {
+	if e, ok := d.(EchoCanceller); ok {
+		return e.EchoCancelled()
+	}
+	return true
+}
+
 // DuplexRate is the rate Play takes.
 const DuplexRate = 24000
 
@@ -106,6 +121,7 @@ type helperDuplex struct {
 	waiters map[uint32]chan struct{}
 	log     []string
 	waitErr error
+	echo    bool
 	ready   chan struct{}
 	exited  chan struct{}
 	once    sync.Once
@@ -117,8 +133,13 @@ func (d *helperDuplex) events(r io.Reader) {
 	for sc.Scan() {
 		line := sc.Text()
 		switch {
-		case line == "@ready":
-			readyOnce.Do(func() { close(d.ready) })
+		case line == "@ready" || strings.HasPrefix(line, "@ready "):
+			readyOnce.Do(func() {
+				d.mu.Lock()
+				d.echo = line != "@ready plain"
+				d.mu.Unlock()
+				close(d.ready)
+			})
 		case strings.HasPrefix(line, "@done "):
 			n, err := strconv.ParseUint(strings.TrimPrefix(line, "@done "), 10, 32)
 			if err != nil {
@@ -167,6 +188,12 @@ func (d *helperDuplex) exitError() error {
 }
 
 func (d *helperDuplex) Audio() io.Reader { return d.stdout }
+
+func (d *helperDuplex) EchoCancelled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.echo
+}
 
 func (d *helperDuplex) send(op byte, id uint32, payload []byte) error {
 	head := make([]byte, 9)

@@ -55,7 +55,7 @@ type Settings struct {
 	Seen bool `json:"seen,omitempty"`
 	// Engines is the order engines are tried in; one left out is not used. say is the fallback
 	// that always works.
-	Engines   []string          `json:"engines" jsonschema:"engines in the order they are tried: kokoro, say"`
+	Engines []string `json:"engines" jsonschema:"engines in the order they are tried: kokoro, say"`
 	// KokoroURL is an advanced override: a Kokoro server on this Mac to use instead of Hadron's own
 	// voice. Empty (the default) means Hadron's own.
 	KokoroURL string            `json:"kokoro_url,omitempty" jsonschema:"advanced: a Kokoro server on this Mac to use instead of Hadron's own voice; empty uses Hadron's own"`
@@ -83,9 +83,9 @@ type QuietHours struct {
 
 // WorkspaceSettings override the global settings for one workspace.
 type WorkspaceSettings struct {
-	Voice     string            `json:"voice" jsonschema:"inherit, on or off"`
+	Voice string `json:"voice" jsonschema:"inherit, on or off"`
 	// Speaker is a voice id for this workspace, so it sounds different; empty is the global one.
-	Speaker string `json:"speaker,omitempty" jsonschema:"a voice id for this workspace (aria, theo...); empty uses the global voice"`
+	Speaker   string            `json:"speaker,omitempty" jsonschema:"a voice id for this workspace (aria, theo...); empty uses the global voice"`
 	ReplyMode string            `json:"reply_mode,omitempty" jsonschema:"empty inherits; else always, unfocused or on_press"`
 	Voices    map[string]string `json:"voices,omitempty" jsonschema:"per-engine voice for this workspace, so it sounds different"`
 }

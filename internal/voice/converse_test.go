@@ -80,7 +80,7 @@ type fakeDuplex struct {
 	once   sync.Once
 }
 
-func (d *fakeDuplex) Audio() io.Reader                         { return d.r }
+func (d *fakeDuplex) Audio() io.Reader                           { return d.r }
 func (d *fakeDuplex) Play(ctx context.Context, pcm []byte) error { return nil }
 func (d *fakeDuplex) Close() error {
 	d.once.Do(func() { close(d.closed); _ = d.r.Close() })
@@ -192,4 +192,60 @@ func TestConversationEndsWhenIdle(t *testing.T) {
 	if len(said) != 1 || said[0] != "Conversation ended." {
 		t.Fatalf("said %q", said)
 	}
+}
+
+// plainDuplex is a microphone without echo cancellation.
+type plainDuplex struct{ fakeDuplex }
+
+func (d *plainDuplex) EchoCancelled() bool { return false }
+
+func TestWithoutEchoCancellationHadronIsNotInterrupted(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	d := &plainDuplex{fakeDuplex{r: pr, closed: make(chan struct{})}}
+	p := newPlayer(true)
+	s, stopSvc := start(t, Config{Engines: []Engine{&fakeEngine{name: "say"}}, Player: p})
+	defer stopSvc()
+	var mu sync.Mutex
+	var sent []string
+	c := &Conversation{
+		Open:         func(ctx context.Context) (Duplex, error) { return d, nil },
+		Speech:       s,
+		Transcribers: func() []Transcriber { return []Transcriber{fixedText{"and the tests"}} },
+		Send:         func(b Binding, text string) error { mu.Lock(); sent = append(sent, text); mu.Unlock(); return nil },
+		Say:          func(string) {},
+	}
+	if err := c.Start(Binding{WorkspaceID: "w1"}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop("")
+	if _, _, err := s.Enqueue(Item{Text: "Here is the reply.", Source: EventPlannerReply}); err != nil {
+		t.Fatal(err)
+	}
+	<-p.started
+	// Hadron's own voice, heard by the microphone, neither stops it nor is sent.
+	speak := func() {
+		_, _ = pw.Write(frames(0.002, 20))
+		_, _ = pw.Write(frames(0.2, 30))
+		_, _ = pw.Write(frames(0.002, 40))
+	}
+	// Past the barge-in guard, where an echo-cancelled microphone would stop Hadron.
+	for range 30 {
+		_, _ = pw.Write(frames(0.002, 1))
+		time.Sleep(frameDur)
+	}
+	speak()
+	time.Sleep(50 * time.Millisecond)
+	if !s.State().Speaking {
+		t.Fatal("the microphone interrupted Hadron without echo cancellation")
+	}
+	p.release <- struct{}{}
+	waitFor(t, "the reply to end", func() bool { return !s.State().Speaking })
+	// The microphone runs on through the half-duplex tail, as a real one does.
+	for range int((halfDuplexTail + 150*time.Millisecond) / frameDur) {
+		_, _ = pw.Write(frames(0.002, 1))
+		time.Sleep(frameDur)
+	}
+	go speak()
+	waitFor(t, "the user to be heard", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
 }

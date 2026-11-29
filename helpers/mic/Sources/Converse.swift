@@ -12,8 +12,8 @@ import AVFoundation
 import Foundation
 
 final class Duplex {
-    let engine = AVAudioEngine()
-    let player = AVAudioPlayerNode()
+    var engine = AVAudioEngine()
+    var player = AVAudioPlayerNode()
     let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
     let resampler = Resampler()
     let out = FileHandle.standardOutput
@@ -25,15 +25,40 @@ final class Duplex {
         lock.unlock()
     }
 
+    func log(_ s: String) {
+        lock.lock()
+        FileHandle.standardError.write(Data("hadron-mic: \(s)\n".utf8))
+        lock.unlock()
+    }
+
+    /// Starts with echo cancellation when this Mac's audio devices allow it, and without it
+    /// otherwise: voice processing fails to start on some device setups (kAudioUnitErr_
+    /// FailedInitialization, -10875), for example with virtual or USB devices beside the built-in
+    /// ones. "@ready echo" means Hadron may be talked over; "@ready plain" means Hadron must stop
+    /// listening while it speaks (half-duplex).
     func start() {
-        let input = engine.inputNode
         do {
-            try input.setVoiceProcessingEnabled(true)
+            try configure(echo: true)
+            event("ready echo")
+            return
         } catch {
-            FileHandle.standardError.write(Data("hadron-mic: no echo cancellation: \(error.localizedDescription)\n".utf8))
+            log("no echo cancellation: \(error.localizedDescription)")
+            teardown()
         }
-        // Voice processing ducks other apps' audio by default; keep that to the minimum.
-        input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+        // A fresh engine: one whose voice-processing unit failed to initialise does not recover.
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+        do { try configure(echo: false) } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
+        event("ready plain")
+    }
+
+    func configure(echo: Bool) throws {
+        let input = engine.inputNode
+        if echo {
+            try input.setVoiceProcessingEnabled(true)
+            // Voice processing ducks other apps' audio by default; keep that to the minimum.
+            input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+        }
         let format = input.outputFormat(forBus: 0)
         if format.sampleRate == 0 || format.channelCount == 0 { fail("no microphone is available", 4) }
         engine.attach(player)
@@ -44,9 +69,17 @@ final class Duplex {
             samples.withUnsafeBufferPointer { p in self.out.write(Data(buffer: p)) }
         }
         engine.prepare()
-        do { try engine.start() } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
+        try engine.start()
         player.play()
-        event("ready")
+    }
+
+    func teardown() {
+        player.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        engine.reset()
+        try? engine.inputNode.setVoiceProcessingEnabled(false)
+        engine.detach(player)
     }
 
     func play(_ id: UInt32, _ pcm: Data) {

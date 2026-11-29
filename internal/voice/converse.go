@@ -73,14 +73,17 @@ type ConversationState struct {
 
 // Turn-taking, in 30 ms frames of 16 kHz audio.
 const (
-	frameSamples    = 480
-	frameBytes      = frameSamples * 2
-	frameDur        = 30 * time.Millisecond
-	speechStart     = 8  // 240 ms of speech starts an utterance
-	speechEnd       = 27 // 810 ms of silence ends it
-	prerollFrames   = 10 // 300 ms kept from before the start
-	maxUtterance    = 60 * time.Second
-	bargeGuard      = 600 * time.Millisecond
+	frameSamples  = 480
+	frameBytes    = frameSamples * 2
+	frameDur      = 30 * time.Millisecond
+	speechStart   = 8  // 240 ms of speech starts an utterance
+	speechEnd     = 27 // 810 ms of silence ends it
+	prerollFrames = 10 // 300 ms kept from before the start
+	maxUtterance  = 60 * time.Second
+	bargeGuard    = 600 * time.Millisecond
+	// halfDuplexTail keeps the microphone muted after Hadron stops speaking, without echo
+	// cancellation, for the speaker's last buffer and the room's echo.
+	halfDuplexTail  = 400 * time.Millisecond
 	stillWaiting    = 60 * time.Second
 	defaultConvIdle = 5 * time.Minute
 )
@@ -375,8 +378,11 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 	results := make(chan result, 4)
 	var ep Endpointer
 	var misses, pending int
-	var speakStart time.Time
+	var speakStart, speakEnd time.Time
 	wasSpeaking := false
+	// Without echo cancellation the microphone hears Hadron, so it is muted while Hadron speaks
+	// and a moment after (half-duplex): no barge-in, but the conversation still works.
+	echo := echoCancelled(d)
 	lastEmit := time.Time{}
 	for {
 		var f []byte
@@ -399,10 +405,13 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		if talking && !wasSpeaking {
 			speakStart = now
 		}
+		if !talking && wasSpeaking {
+			speakEnd = now
+		}
 		wasSpeaking = talking
 		rms := RMS(f)
-		interrupt := c.Interrupt == nil || c.Interrupt()
-		if talking && (!interrupt || now.Sub(speakStart) < bargeGuard) {
+		interrupt := echo && (c.Interrupt == nil || c.Interrupt())
+		if talking && (!interrupt || now.Sub(speakStart) < bargeGuard) || !echo && now.Sub(speakEnd) < halfDuplexTail {
 			ep.Reset()
 		} else {
 			utt, inSpeech := ep.Push(f, rms, talking)

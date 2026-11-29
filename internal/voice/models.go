@@ -80,11 +80,13 @@ func (m *Models) Status() ModelStatus {
 }
 
 func (m *Models) set(f func(*ModelStatus)) {
+	// Checked before the change is published, so whoever sees the change sees this check done.
+	installed := m.Installed()
 	m.mu.Lock()
 	f(&m.status)
 	s := m.status
 	m.mu.Unlock()
-	s.Installed, s.Dir = m.Installed(), m.Dir
+	s.Installed, s.Dir = installed, m.Dir
 	if m.OnProgress != nil {
 		m.OnProgress(s)
 	}
