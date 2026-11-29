@@ -34,6 +34,13 @@ type Conversation struct {
 	Send func(b Binding, text string) error
 	// Say speaks a line of Hadron's own (an end, "I didn't catch that"), through the same path.
 	Say func(text string)
+	// Helper makes the voice helper for a conversation: it answers status questions and small
+	// talk itself, and hands everything else to the planner. Nil sends every turn to the
+	// planner. Whatever it decides, the planner gets the user's own words (Send), never its text.
+	Helper func(b Binding) Assistant
+	// HelperTimeout is how long a turn waits for the helper before it goes to the planner
+	// (default 4 s).
+	HelperTimeout time.Duration
 	// Interrupt says whether the user may talk over Hadron (barge-in); nil means yes.
 	Interrupt func() bool
 	// Render makes a short line into 24 kHz mono PCM ahead of time (DuplexPCM): the waiting
@@ -66,7 +73,11 @@ type Conversation struct {
 	holds  [][]byte
 	heldOn bool
 	turns  int
+	helper Assistant
 }
+
+// defaultHelperTimeout is how long a turn waits for the helper's decision.
+const defaultHelperTimeout = 4 * time.Second
 
 // holdLines are said while a reply takes a while, one per turn, in turn.
 var holdLines = []string{"One moment.", "Let me check.", "Just a second."}
@@ -414,8 +425,16 @@ func (c *Conversation) Start(b Binding) error {
 			}
 		}})
 	}
+	var helper Assistant
+	if c.Helper != nil {
+		helper = c.Helper(b)
+		// It starts while the user begins to talk, so the first turn does not wait for it.
+		if s, ok := helper.(interface{ Start() error }); ok {
+			go func() { _ = s.Start() }()
+		}
+	}
 	c.mu.Lock()
-	c.d, c.own, c.holds, c.heldOn = d, 0, nil, false
+	c.d, c.own, c.holds, c.heldOn, c.helper = d, 0, nil, false, helper
 	c.mu.Unlock()
 	if c.Render != nil {
 		go func() {
@@ -451,8 +470,12 @@ func (c *Conversation) stop(say, errMsg string) {
 	cancel()
 	<-done
 	c.mu.Lock()
-	c.d, c.holds = nil, nil
+	helper := c.helper
+	c.d, c.holds, c.helper = nil, nil, nil
 	c.mu.Unlock()
+	if helper != nil {
+		helper.Close()
+	}
 	if c.Router != nil {
 		c.Router.Route(nil)
 	}
@@ -842,18 +865,57 @@ func (c *Conversation) handle(ctx context.Context, text string, err error, misse
 		return
 	}
 	c.set(func(s *ConversationState) { s.Heard, s.Note = text, "" })
-	if err := c.Send(b, text); err != nil {
-		// Said once and shown on the orb; nothing retries or types anywhere.
-		go c.stop(err.Error(), err.Error())
-		return
-	}
 	c.mu.Lock()
+	helper := c.helper
 	c.waiting, c.last, c.sentAt, c.heldOn = true, c.now(), c.now(), false
 	c.turns++
 	c.mu.Unlock()
+	if helper == nil || NeedsPlanner(text) {
+		if !c.forward(b, text) {
+			return
+		}
+	} else {
+		go c.ask(ctx, helper, b, text)
+	}
 	// Heard: a soft tick at once, and the voice gets ready for the reply.
 	c.playOwn(ctx, tickPCM)
 	if c.Wake != nil {
 		go c.Wake()
 	}
+}
+
+// forward sends the user's own words to the bound chat; false when that failed and the
+// conversation is ending.
+func (c *Conversation) forward(b Binding, text string) bool {
+	if err := c.Send(b, text); err != nil {
+		// Said once and shown on the orb; nothing retries or types anywhere.
+		go c.stop(err.Error(), err.Error())
+		return false
+	}
+	return true
+}
+
+// ask lets the helper answer a turn; anything it does not answer in time, or hands on, goes to
+// the planner as the user said it.
+func (c *Conversation) ask(ctx context.Context, helper Assistant, b Binding, text string) {
+	timeout := c.HelperTimeout
+	if timeout <= 0 {
+		timeout = defaultHelperTimeout
+	}
+	actx, cancel := context.WithTimeout(ctx, timeout)
+	r, err := helper.Ask(actx, text)
+	cancel()
+	if ctx.Err() != nil {
+		return
+	}
+	if err == nil && !r.Forward && strings.TrimSpace(r.Text) != "" {
+		c.mu.Lock()
+		c.waiting, c.last = false, c.now()
+		c.mu.Unlock()
+		if c.Say != nil {
+			c.Say(r.Text)
+		}
+		return
+	}
+	c.forward(b, text)
 }
