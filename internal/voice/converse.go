@@ -62,6 +62,7 @@ type Conversation struct {
 	// holds are the rendered waiting lines; heldOn is true once this turn had one.
 	d      Duplex
 	own    int
+	playLv float64
 	holds  [][]byte
 	heldOn bool
 	turns  int
@@ -104,6 +105,19 @@ func (c *Conversation) playOwn(ctx context.Context, pcm []byte) {
 		c.own--
 		c.mu.Unlock()
 	}()
+}
+
+// notePlayLevel takes the loudness of what Hadron is playing now (0 to 1).
+func (c *Conversation) notePlayLevel(l float64) {
+	c.mu.Lock()
+	c.playLv = l
+	c.mu.Unlock()
+}
+
+func (c *Conversation) playLevel() float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.playLv
 }
 
 func (c *Conversation) ownPlaying() bool {
@@ -155,7 +169,13 @@ const (
 	bargeGuard    = 600 * time.Millisecond
 	// halfDuplexTail keeps the microphone muted after Hadron stops speaking, without echo
 	// cancellation, for the speaker's last buffer and the room's echo.
-	halfDuplexTail  = 400 * time.Millisecond
+	halfDuplexTail = 400 * time.Millisecond
+	// Without echo cancellation on speakers, the first echoLearn of each reply (after the guard)
+	// measures how loud Hadron's own voice is in the microphone; after that, the user interrupts
+	// by being echoMargin times louder than that echo, and at least echoFloor.
+	echoLearn       = time.Second
+	echoMargin      = 2.5
+	echoFloor       = 0.03
 	stillWaiting    = 60 * time.Second
 	defaultConvIdle = 5 * time.Minute
 )
@@ -387,7 +407,12 @@ func (c *Conversation) Start(b Binding) error {
 		return err
 	}
 	if c.Router != nil {
-		c.Router.Route(DuplexPlayer{D: d, OnLevel: c.OnLevel})
+		c.Router.Route(DuplexPlayer{D: d, OnLevel: func(l float64) {
+			c.notePlayLevel(l)
+			if c.OnLevel != nil {
+				c.OnLevel(l)
+			}
+		}})
 	}
 	c.mu.Lock()
 	c.d, c.own, c.holds, c.heldOn = d, 0, nil, false
@@ -562,6 +587,11 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 	// Without echo cancellation the microphone hears Hadron, so it is muted while Hadron speaks
 	// and a moment after (half-duplex): no barge-in, but the conversation still works.
 	echo := echoCancelled(d)
+	// Talking over Hadron on speakers without echo cancellation (double-talk): coupling is how
+	// loud Hadron's voice is in the microphone for its playback level; peak follows that level.
+	var coupling, peak float64
+	var dtLoud, learnN int
+	var recent [][]byte
 	lastEmit, lastState := time.Time{}, ""
 	for {
 		var f []byte
@@ -598,14 +628,61 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		own := c.ownPlaying()
 		if talking && !wasSpeaking {
 			speakStart = now
+			coupling, peak, dtLoud, learnN, recent = 0, 0, 0, 0, nil
 		}
 		if !(talking || own) && wasSpeaking {
 			speakEnd = now
 		}
 		wasSpeaking = talking || own
 		rms := RMS(f)
-		interrupt := echo && (c.Interrupt == nil || c.Interrupt())
-		if talking && (!interrupt || now.Sub(speakStart) < bargeGuard) || !echo && (own || now.Sub(speakEnd) < halfDuplexTail) {
+		userMay := c.Interrupt == nil || c.Interrupt()
+		interrupt := echo && userMay
+		barged := false
+		if !echo && talking && userMay && !own {
+			// Hadron is heard in the microphone: learn how loud, then only a clearly louder
+			// voice is the user talking over it.
+			peak = max(c.playLevel(), peak*0.85)
+			recent = append(recent, f)
+			if len(recent) > prerollFrames {
+				recent = recent[1:]
+			}
+			since := now.Sub(speakStart)
+			switch {
+			case since < bargeGuard:
+			case since < bargeGuard+echoLearn || learnN < 10:
+				// Learn until there are enough frames with Hadron audibly speaking: a reply that
+				// starts quietly must not leave the echo unknown.
+				if peak > 0.05 {
+					coupling = max(coupling, rms/peak)
+					learnN++
+				}
+			default:
+				if rms > max(echoFloor, echoMargin*coupling*peak+0.01) {
+					dtLoud++
+				} else {
+					dtLoud = 0
+				}
+				if dtLoud >= speechStart {
+					// Barge-in: stop Hadron, and hear the user from the frames that broke in.
+					c.Speech.Stop(true)
+					talking, wasSpeaking, barged = false, false, true
+					if ep.in {
+						dropProbe()
+					}
+					ep.Reset()
+					for _, rf := range recent {
+						ep.Push(rf, RMS(rf), false)
+					}
+					recent, dtLoud = nil, 0
+					c.mu.Lock()
+					c.last = now
+					c.mu.Unlock()
+				}
+			}
+		}
+		if barged {
+			// The frames that broke in are in the endpointer already.
+		} else if talking && (!interrupt || now.Sub(speakStart) < bargeGuard) || !echo && (own || now.Sub(speakEnd) < halfDuplexTail) {
 			if ep.in {
 				dropProbe()
 			}

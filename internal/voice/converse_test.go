@@ -200,7 +200,7 @@ type plainDuplex struct{ fakeDuplex }
 
 func (d *plainDuplex) EchoCancelled() bool { return false }
 
-func TestWithoutEchoCancellationHadronIsNotInterrupted(t *testing.T) {
+func TestWithoutEchoCancellationHadronsOwnVoiceDoesNotInterruptIt(t *testing.T) {
 	pr, pw := io.Pipe()
 	defer pw.Close()
 	d := &plainDuplex{fakeDuplex{r: pr, closed: make(chan struct{})}}
@@ -455,4 +455,50 @@ func TestHeadphonesLetTheUserTalkOverHadronWithoutEchoCancellation(t *testing.T)
 	if echoCancelled(&plainDuplex{}) {
 		t.Fatal("speakers without echo cancellation take turns")
 	}
+}
+
+func TestOnSpeakersTheUserCanStillTalkOverHadron(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	d := &plainDuplex{fakeDuplex{r: pr, closed: make(chan struct{})}}
+	p := newPlayer(true)
+	s, stopSvc := start(t, Config{Engines: []Engine{&fakeEngine{name: "say"}}, Player: p})
+	defer stopSvc()
+	var mu sync.Mutex
+	var sent []string
+	c := &Conversation{
+		Open:         func(ctx context.Context) (Duplex, error) { return d, nil },
+		Speech:       s,
+		Transcribers: func() []Transcriber { return []Transcriber{fixedText{"Wait, stop there."}} },
+		Send:         func(b Binding, text string) error { mu.Lock(); sent = append(sent, text); mu.Unlock(); return nil },
+		Say:          func(string) {},
+	}
+	if err := c.Start(Binding{WorkspaceID: "w1"}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop("")
+	if _, _, err := s.Enqueue(Item{Text: "Here is a long reply.", Source: EventPlannerReply}); err != nil {
+		t.Fatal(err)
+	}
+	<-p.started
+	feed := func(amp float64, n int) {
+		for range n {
+			_, _ = pw.Write(frames(amp, 1))
+			time.Sleep(frameDur)
+		}
+	}
+	// Hadron plays at level 0.5 and is heard at 0.05 in the microphone: the guard, then learning.
+	c.notePlayLevel(0.5)
+	feed(0.05, 60)
+	// Its own echo, a little louder for a while, does not interrupt it.
+	feed(0.07, 15)
+	if !s.State().Speaking {
+		t.Fatal("Hadron's own echo interrupted it")
+	}
+	// The user talks clearly louder: Hadron stops, and what the user said is heard and sent.
+	feed(0.3, 25)
+	waitFor(t, "barge-in", func() bool { return !s.State().Speaking })
+	c.notePlayLevel(0)
+	feed(0.002, 60)
+	waitFor(t, "the user's words", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
 }
