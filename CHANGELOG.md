@@ -7,6 +7,9 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Fixed
+- The newest message in a chat no longer hides behind the message box. After a chat panel was collapsed and expanded, or folded and unfolded because the window was too narrow, Hadron stopped measuring the message box. The space it keeps under the newest line shrank to nothing, so the last lines sat under the box even when scrolled to the end.
+
 ## [0.2.48] - 2026-11-28
 
 ### Fixed

@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 /** How close to the end (px) still counts as reading the newest line. */
@@ -23,38 +23,51 @@ export function atEnd(el: HTMLElement): boolean {
  * and to the lines' sizes).
  */
 export function useGlassOverlay(ref: RefObject<HTMLElement | null>, active: boolean, key = "") {
+  // The panel's element is not stable: collapsing it to its rail and expanding it again, or the
+  // window folding it while too narrow, mounts a new <aside>. An effect keyed on [active, key] never
+  // saw the new one, so it had no --gf, the spacer fell to nothing, and the newest line sat under the
+  // composer. So every render checks which element is showing and moves the watch to it.
+  const watched = useRef<{ el: HTMLElement | null; key: string; stop: () => void }>({ el: null, key: "", stop: () => {} });
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !active) return;
-    const set = () => {
-      const head = el.querySelector<HTMLElement>(":scope > .ghead");
-      const foot = el.querySelector<HTMLElement>(":scope > .composer");
-      const gh = `${head?.offsetHeight ?? 0}px`;
-      const gf = `${foot?.offsetHeight ?? 0}px`;
-      if (el.style.getPropertyValue("--gh") === gh && el.style.getPropertyValue("--gf") === gf) return;
-      const sc = overlayScroller(el);
-      // A first measure (nothing set yet) always lands on the newest line, as the chat opens there.
-      const pin = !!sc && (!el.style.getPropertyValue("--gf") || atEnd(sc));
-      el.style.setProperty("--gh", gh);
-      el.style.setProperty("--gf", gf);
-      if (sc && pin) sc.scrollTop = sc.scrollHeight;
-    };
+    const el = active ? ref.current : null;
+    const cur = watched.current;
+    if (el === cur.el && key === cur.key) return;
+    cur.stop();
+    watched.current = { el, key, stop: el ? watch(el) : () => {} };
+  });
+  useLayoutEffect(() => () => watched.current.stop(), []);
+}
+
+/** Measures a panel's floating header and composer into --gh and --gf, now and whenever they change. */
+function watch(el: HTMLElement): () => void {
+  const set = () => {
+    const head = el.querySelector<HTMLElement>(":scope > .ghead");
+    const foot = el.querySelector<HTMLElement>(":scope > .composer");
+    const gh = `${head?.offsetHeight ?? 0}px`;
+    const gf = `${foot?.offsetHeight ?? 0}px`;
+    if (el.style.getPropertyValue("--gh") === gh && el.style.getPropertyValue("--gf") === gf) return;
+    const sc = overlayScroller(el);
+    // A first measure (nothing set yet) always lands on the newest line, as the chat opens there.
+    const pin = !!sc && (!el.style.getPropertyValue("--gf") || atEnd(sc));
+    el.style.setProperty("--gh", gh);
+    el.style.setProperty("--gf", gf);
+    if (sc && pin) sc.scrollTop = sc.scrollHeight;
+  };
+  set();
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const ro = new ResizeObserver(set);
+  const observe = () => {
+    ro.disconnect();
+    ro.observe(el);
+    for (const c of Array.from(el.children)) if (c.matches(".ghead, .composer")) ro.observe(c);
     set();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(set);
-    const watch = () => {
-      ro.disconnect();
-      ro.observe(el);
-      for (const c of Array.from(el.children)) if (c.matches(".ghead, .composer")) ro.observe(c);
-      set();
-    };
-    watch();
-    // The composer mounts and unmounts with the view and the tab.
-    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
-    mo?.observe(el, { childList: true });
-    return () => {
-      ro.disconnect();
-      mo?.disconnect();
-    };
-  }, [ref, active, key]);
+  };
+  observe();
+  // The composer mounts and unmounts with the view and the tab.
+  const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(observe);
+  mo?.observe(el, { childList: true });
+  return () => {
+    ro.disconnect();
+    mo?.disconnect();
+  };
 }

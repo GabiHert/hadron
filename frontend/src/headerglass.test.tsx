@@ -167,6 +167,26 @@ describe("the newest line above the glass composer", () => {
     expect(atEnd(chat)).toBe(true);
   });
 
+  // Collapsing a panel to its rail and expanding it, or the window folding and unfolding it, mounts a
+  // new panel element. The hook measured only the first one, so the new panel had no --gf: the
+  // spacer fell to 2px and the newest line sat under the composer, with the list at its end.
+  it("measures a new panel element when the panel remounts, and lands it on the newest line", () => {
+    const a = panel({ h: 90 });
+    const ref: { current: HTMLElement | null } = { current: a.el };
+    const { rerender } = renderHook(({ on }) => useGlassOverlay(ref, on), { initialProps: { on: true } });
+    expect(a.el.style.getPropertyValue("--gf")).toBe("90px");
+    // Collapsed: no panel element.
+    ref.current = null;
+    rerender({ on: true });
+    // Expanded: a new element, with the same view and key.
+    const b = panel({ h: 104 });
+    b.chat.scrollTop = 0;
+    ref.current = b.el;
+    rerender({ on: true });
+    expect(b.el.style.getPropertyValue("--gf")).toBe("104px");
+    expect(atEnd(b.chat)).toBe(true);
+  });
+
   it("re-pins when the composer grows while the newest line shows, and leaves a reader alone", () => {
     const h = { h: 90 };
     const { el, chat, size } = panel(h);
@@ -295,5 +315,21 @@ describe("a card's conversation under the glass composer", () => {
     expect(css).toMatch(/\.glasswrap>:is\(\.chat,\.cbody\)::after\{content:"";flex:none;height:calc\(var\(--gf,0px\) \+ 2px\)/);
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", hOf);
     mocks.onChanged.mockImplementation((() => () => {}) as never);
+  });
+});
+
+describe("the planner panel after collapse and expand", () => {
+  it("is measured again, so its newest line clears the composer", async () => {
+    const user = userEvent.setup();
+    await openApp();
+    const first = document.querySelector<HTMLElement>(".ppanel")!;
+    expect(first.style.getPropertyValue("--gf")).not.toBe("");
+    await user.click(screen.getByRole("button", { name: "Collapse the planner" }));
+    await screen.findByRole("navigation", { name: "Planner, collapsed" });
+    await user.click(screen.getByRole("button", { name: "Expand the planner" }));
+    await screen.findByRole("complementary", { name: "Planner" });
+    const again = document.querySelector<HTMLElement>(".ppanel")!;
+    expect(again).not.toBe(first);
+    await waitFor(() => expect(again.style.getPropertyValue("--gf")).not.toBe(""));
   });
 });
