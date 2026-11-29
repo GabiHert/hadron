@@ -383,6 +383,7 @@ Send a message as the user. On a card's channel it is typed into the planner as 
 | `workspace_id` | string | no | the workspace; defaults to the active one |
 | `channel` | string | yes | planner, or card:<card id, nickname or key> |
 | `text` | string | yes | the message; control characters are stripped and it is cut at 8,000 characters |
+| `via` | string | no | voice when the user said it aloud in conversation mode: the planner then hears it as spoken and answers short, for the ear; empty when typed |
 
 ## chip
 

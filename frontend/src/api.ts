@@ -462,7 +462,7 @@ export interface ChannelSummary {
 }
 export const chat_list = (a: { workspace_id?: string } = {}) => call<ChannelSummary[]>("chat_list", a);
 export const chat_read = (a: { workspace_id?: string; channel: string; since?: string; limit?: number }) => call<Message[]>("chat_read", a);
-export const chat_send = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_send", a);
+export const chat_send = (a: { workspace_id?: string; channel: string; text: string; via?: "voice" }) => call<Message>("chat_send", a);
 /** Types a /command into the channel's session terminal (a card's, or the planner's) and stores it; never relayed to the planner. */
 export const chat_command = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_command", a);
 export const chat_post = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_post", a);

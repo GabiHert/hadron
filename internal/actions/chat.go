@@ -39,6 +39,14 @@ type ChatSendIn struct {
 	Text        string `json:"text" jsonschema:"the message; control characters are stripped and it is cut at 8,000 characters"`
 }
 
+// ChatUserSendIn is the input of chat_send: a message plus how the user gave it.
+type ChatUserSendIn struct {
+	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
+	Channel     string `json:"channel" jsonschema:"planner, or card:<card id, nickname or key>"`
+	Text        string `json:"text" jsonschema:"the message; control characters are stripped and it is cut at 8,000 characters"`
+	Via         string `json:"via,omitempty" jsonschema:"voice when the user said it aloud in conversation mode: the planner then hears it as spoken and answers short, for the ear; empty when typed"`
+}
+
 // WidgetPostIn is the input of widget_post.
 type WidgetPostIn struct {
 	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
@@ -88,7 +96,7 @@ func registerChat(r *Registry) {
 
 	Register(r, Spec{Name: "chat_send", Description: "Send a message as the user. On a card's channel it is typed into the planner as \"[KEY nick] text\"; on the planner channel as \"[planner] text\". User-only: see mcp.user_actions. The planner answers with chat_post.",
 		Mutates: true, Entities: []string{EntityMessages}},
-		func(ctx context.Context, c *Call, in ChatSendIn) (domain.Message, error) {
+		func(ctx context.Context, c *Call, in ChatUserSendIn) (domain.Message, error) {
 			if err := c.UserOnly("chat_send"); err != nil {
 				return domain.Message{}, err
 			}
@@ -100,9 +108,15 @@ func registerChat(r *Registry) {
 			if err != nil {
 				return domain.Message{}, err
 			}
+			if in.Via != "" && in.Via != "voice" {
+				return domain.Message{}, fmt.Errorf("via %q must be voice, or left out", in.Via)
+			}
 			line := chat.PlannerLine(text)
 			if ch.card != nil {
 				line = chat.CardLine(*ch.card, text)
+			}
+			if in.Via == "voice" {
+				line = chat.SpokenLine(ch.card, text)
 			}
 			return postAndRoute(c, ch, domain.Message{Author: "you", Kind: "text", Text: text}, line)
 		})

@@ -555,6 +555,11 @@
         "name": "text",
         "required": true,
         "type": "string"
+      },
+      {
+        "name": "via",
+        "required": false,
+        "type": "string"
       }
     ]
   },

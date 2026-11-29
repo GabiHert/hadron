@@ -46,7 +46,7 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 			if b.CardID != "" {
 				channel = "card:" + b.CardID
 			}
-			args, _ := json.Marshal(actions.ChatSendIn{WorkspaceID: b.WorkspaceID, Channel: channel, Text: text})
+			args, _ := json.Marshal(actions.ChatUserSendIn{WorkspaceID: b.WorkspaceID, Channel: channel, Text: text, Via: "voice"})
 			out, err := a.Invoke("chat_send", string(args))
 			if err != nil {
 				return err

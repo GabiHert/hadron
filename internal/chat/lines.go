@@ -95,6 +95,17 @@ func CardLine(card domain.Card, text string) string { return Tag(card) + " " + t
 // PlannerLine is the user's message to the planner itself.
 func PlannerLine(text string) string { return "[planner] " + text }
 
+// SpokenLine is the user's message said aloud in conversation mode: "[planner · spoken] text",
+// or "[KEY nick · spoken] text" on a card's channel. Only Hadron writes the dot, so the planner
+// knows the reply is read aloud.
+func SpokenLine(card *domain.Card, text string) string {
+	who := "planner"
+	if card != nil {
+		who = subject(*card)
+	}
+	return "[" + who + sep + "spoken] " + text
+}
+
 // ReportNotice tells the planner a card reported: "[KEY nick · report] kind: first 200 characters".
 func ReportNotice(card domain.Card, kind, text string) string {
 	return fmt.Sprintf("[%s%sreport] %s: %s", subject(card), sep, Clean(kind), oneLine(Clean(text), MaxNotice))
