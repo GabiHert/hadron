@@ -281,7 +281,7 @@ func TestVoiceStatusStopHistoryTest(t *testing.T) {
 	if !out.Queued {
 		t.Fatalf("test: %+v", out)
 	}
-	saidEventually(t, l, "Hadron's voice works, with say.")
+	saidEventually(t, l, "Hi, I'm Aria.")
 	var hist []voice.Spoken
 	deadline := time.Now().Add(2 * time.Second)
 	for len(hist) == 0 && time.Now().Before(deadline) {
@@ -293,4 +293,50 @@ func TestVoiceStatusStopHistoryTest(t *testing.T) {
 	var stop struct{ Stopped bool }
 	h.do("voice_stop", nil, &stop)
 	h.fails("voice_test", m{"engine": "siri"}, "must be one of")
+}
+
+func TestVoiceModelActions(t *testing.T) {
+	h, _ := voiceHarness(t)
+	var st DictationStatus
+	h.fails("voice_model_install", nil, "not available here")
+	h.do("voice_model_status", nil, &st)
+	if st.Model.Installed {
+		t.Fatal("no models in a test")
+	}
+	h.do("voice_settings_set", m{"stt_url": "http://127.0.0.1:2022/v1/audio/transcriptions", "stt_model": "/models/ggml-small.en.bin"}, nil)
+	h.do("voice_model_status", nil, &st)
+	if st.SttURL == "" || st.Model.Custom != "/models/ggml-small.en.bin" {
+		t.Fatalf("status = %+v", st)
+	}
+	h.fails("voice_settings_set", m{"stt_url": "http://203.0.113.9:2022/x"}, "not on this Mac")
+	h.fails("voice_settings_set", m{"stt_model": "models/x.bin"}, "absolute path")
+	if err := h.as(h.session(h.card), "voice_model_install", nil, nil); err == nil || !strings.Contains(err.Error(), "card session cannot") {
+		t.Fatalf("a session must not install models: %v", err)
+	}
+}
+
+func TestVoiceTestWaitsForTheOutcome(t *testing.T) {
+	h, _ := voiceHarness(t)
+	var out VoiceSpeakOut
+	h.do("voice_test", m{"wait": true}, &out)
+	if out.Outcome != "spoken" || out.Engine != "say" {
+		t.Fatalf("an idle test must play, not stop itself: %+v", out)
+	}
+}
+
+func TestVoiceVoicesAreFriendly(t *testing.T) {
+	h, l := voiceHarness(t)
+	var out VoiceVoicesOut
+	h.do("voice_voices", nil, &out)
+	if out.Chosen != "aria" || len(out.Voices) < 3 || out.Voices[len(out.Voices)-1].ID != "mac" || !out.Voices[len(out.Voices)-1].Ready {
+		t.Fatalf("voices = %+v", out)
+	}
+	h.do("voice_settings_set", m{"voice": "theo"}, nil)
+	h.fails("voice_settings_set", m{"voice": "siri"}, "must be one of")
+	var sp VoiceSpeakOut
+	h.do("voice_test", m{"voice": "mac", "wait": true}, &sp)
+	if sp.Outcome != "spoken" {
+		t.Fatalf("mac sample: %+v", sp)
+	}
+	saidEventually(t, l, "Hi, this is your Mac's voice.")
 }

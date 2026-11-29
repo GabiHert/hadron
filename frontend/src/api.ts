@@ -1,7 +1,7 @@
 // Typed client for the action registry. Every UI mutation goes through here, and so through
 // App.Invoke. The types are hand-written to match internal/domain and internal/actions; a Vitest
 // test checks that every action in internal/actions/testdata/actions.json has a wrapper below.
-import { ChooseFolder, Invoke } from "../wailsjs/go/app/App";
+import { ChooseFolder, ConversationStart, ConversationState, ConversationStop, DictationCancel, DictationStart, DictationStop, Invoke } from "../wailsjs/go/app/App";
 import { EventsOn } from "../wailsjs/runtime/runtime";
 
 export type Role = "needs-you" | "active" | "blocked" | "done" | "backlog" | "";
@@ -880,6 +880,8 @@ export interface VoiceWorkspaceSettings {
 }
 export interface VoiceSettings {
   enabled: boolean;
+  voice: string;
+  seen?: boolean;
   engines: VoiceEngineName[];
   kokoro_url: string;
   voices: Partial<Record<VoiceEngineName, string>>;
@@ -890,6 +892,8 @@ export interface VoiceSettings {
   quiet_hours: VoiceQuietHours;
   muted_until?: string;
   workspaces: Record<string, VoiceWorkspaceSettings>;
+  stt_url?: string;
+  stt_model?: string;
 }
 export interface VoiceSettingsOut {
   settings: VoiceSettings;
@@ -930,6 +934,28 @@ export interface VoiceStatusOut extends VoiceState {
   settings: VoiceSettings;
   events: VoiceEvent[];
   reply_modes: VoiceReplyMode[];
+  dictation: DictationStatus;
+}
+export interface VoiceModelStatus {
+  installed: boolean;
+  installing: boolean;
+  done: number;
+  total: number;
+  error?: string;
+  dir: string;
+  custom?: string;
+}
+export interface DictationStatus {
+  model: VoiceModelStatus;
+  worker_pid?: number;
+  stt_url?: string;
+}
+/** voice:dictation, while the mic is open and while it transcribes. */
+export interface DictationState {
+  state: "idle" | "recording" | "transcribing" | "error";
+  level: number;
+  seconds: number;
+  error?: string;
 }
 export interface VoiceSpeakOut {
   id?: string;
@@ -937,6 +963,10 @@ export interface VoiceSpeakOut {
   queued: boolean;
   stopped?: boolean;
   reason?: string;
+  outcome?: "spoken" | "failed" | "stopped" | "dropped";
+  engine?: string;
+  error?: string;
+  note?: string;
 }
 export const voice_speak = (a: { text?: string; message_id?: string; priority?: "low" | "normal"; card?: string }) =>
   call<VoiceSpeakOut>("voice_speak", a);
@@ -945,6 +975,8 @@ export const voice_status = () => call<VoiceStatusOut>("voice_status", {});
 export const voice_settings_get = () => call<VoiceSettingsOut>("voice_settings_get", {});
 export const voice_settings_set = (a: {
   enabled?: boolean;
+  voice?: string;
+  seen?: boolean;
   engines?: VoiceEngineName[];
   kokoro_url?: string;
   voices?: Partial<Record<VoiceEngineName, string>>;
@@ -955,10 +987,56 @@ export const voice_settings_set = (a: {
   quiet_hours?: VoiceQuietHours;
   mute?: "off" | "1h" | "tomorrow";
   workspaces?: Record<string, VoiceWorkspaceSettings | null>;
+  stt_url?: string;
+  stt_model?: string;
 }) => call<VoiceSettingsOut>("voice_settings_set", a);
-export const voice_test = (a: { engine?: VoiceEngineName; voice?: string; text?: string } = {}) => call<VoiceSpeakOut>("voice_test", a);
-export const voice_voices = (a: { engine?: VoiceEngineName } = {}) =>
-  call<{ voices: Partial<Record<VoiceEngineName, string[]>>; errors?: Partial<Record<VoiceEngineName, string>> }>("voice_voices", a);
+export const voice_model_status = () => call<DictationStatus>("voice_model_status", {});
+export const voice_model_install = () => call<DictationStatus>("voice_model_install", {});
+export const voice_model_remove = () => call<DictationStatus>("voice_model_remove", {});
+export function onVoiceModel(cb: (s: VoiceModelStatus) => void): () => void {
+  return EventsOn("voice:model", (s: VoiceModelStatus) => cb(s));
+}
+/**
+ * Push-to-talk. These are window-only bindings, not actions: no agent can open the microphone.
+ * dictationStop returns what was said; empty means nothing was heard.
+ */
+export const dictationStart = () => DictationStart();
+export const dictationStop = () => DictationStop();
+export const dictationCancel = () => DictationCancel();
+/** A hands-free conversation: what the orb shows. */
+export interface ConversationView {
+  state: "off" | "starting" | "listening" | "hearing" | "transcribing" | "thinking" | "speaking";
+  binding?: { workspace_id: string; card_id?: string; label: string };
+  level: number;
+  heard?: string;
+  note?: string;
+  error?: string;
+}
+/** Window-only bindings, not actions: no agent can open the microphone. */
+export const conversationStart = (workspaceId: string, cardId: string, label: string) => ConversationStart(workspaceId, cardId, label);
+export const conversationStop = () => ConversationStop();
+export const conversationState = () => ConversationState() as Promise<ConversationView>;
+export function onConversation(cb: (s: ConversationView) => void): () => void {
+  return EventsOn("voice:conversation", (s: ConversationView) => cb(s));
+}
+export function onDictation(cb: (s: DictationState) => void): () => void {
+  return EventsOn("voice:dictation", (s: DictationState) => cb(s));
+}
+export const voice_test = (a: { engine?: VoiceEngineName; voice?: string; text?: string; wait?: boolean } = {}) => call<VoiceSpeakOut>("voice_test", a);
+export interface VoiceChoice {
+  id: string;
+  name: string;
+  ready: boolean;
+  downloading?: boolean;
+  progress?: number;
+}
+export const voice_voices = () => call<{ chosen: string; voices: VoiceChoice[] }>("voice_voices", {});
+export function onVoiceLevel(cb: (level: number) => void): () => void {
+  return EventsOn("voice:level", (l: number) => cb(l));
+}
+export function onVoicePrep(cb: (s: VoiceModelStatus) => void): () => void {
+  return EventsOn("voice:prep", (s: VoiceModelStatus) => cb(s));
+}
 export const voice_history = (a: { limit?: number } = {}) => call<VoiceSpoken[]>("voice_history", a);
 /** voice:state arrives on every change of what speaks and what waits. */
 export function onVoiceState(cb: (s: VoiceState) => void): () => void {

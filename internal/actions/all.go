@@ -20,6 +20,7 @@ func RegisterAll(r *Registry) {
 	registerRules(r)
 	registerNotifications(r)
 	registerVoice(r)
+	registerVoiceModels(r)
 	registerSounds(r)
 	registerChipColors(r)
 	registerThemes(r)

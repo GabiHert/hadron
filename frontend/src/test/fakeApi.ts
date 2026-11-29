@@ -2,7 +2,7 @@
 // like the backend enough for the UI to react (rename, move, delete...), so tests can assert both
 // the calls made and what the user then sees.
 import { vi } from "vitest";
-import type { FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
+import type { ConversationView, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
 
 export interface Fixture {
   workspaces: Workspace[];
@@ -130,10 +130,12 @@ export const defaultNotifications = (): NotificationsOut => ({
 });
 
 export const defaultVoice = (): VoiceSettings => ({
-  enabled: false, engines: ["kokoro", "say"], kokoro_url: "http://127.0.0.1:8880", voices: {}, speed: 1, volume: 0.8,
+  enabled: false, voice: "aria", engines: ["kokoro", "say"], kokoro_url: "", voices: {}, speed: 1, volume: 0.8,
   events: { question: true, gate: true, planner_reply: true, done: true, blocked: true, speak: true },
   reply_mode: "always", quiet_hours: { enabled: false, from: "22:00", to: "08:00" }, workspaces: {},
 });
+
+export const defaultDictation = (): DictationStatus => ({ model: { installed: false, installing: false, done: 0, total: 190983779, dir: "/tmp/voice/models" } });
 
 export const state: {
   dash: BlockView[];
@@ -181,8 +183,11 @@ export const state: {
   free: FreeSession[];
   notifications: NotificationsOut;
   voice: VoiceSettings;
+  dictation: DictationStatus;
+  /** what dictationStop answers */
+  dictationText: string;
   reduceTransparency: boolean;
-} = { reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
+} = { reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), dictation: defaultDictation(), dictationText: "", free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
   mcp: { running: true, url: "http://127.0.0.1:47820/mcp", port: 47820, token: "tok-0123456789abcdef", tool_count: 61, connect_command: "" },
   mcpCalls: [],
   messages: [],
@@ -249,6 +254,8 @@ export const reset = (fx: Fixture = defaultFixture()) => {
   state.reduceTransparency = false;
   state.notifications = defaultNotifications();
   state.voice = defaultVoice();
+  state.dictation = defaultDictation();
+  state.dictationText = "";
   freeSeq = 0;
   for (const f of Object.values(fns)) f.mockClear();
 };
@@ -868,14 +875,33 @@ const fns = {
     if (mute === "1h" || mute === "tomorrow") v.muted_until = new Date(Date.now() + 3600_000).toISOString();
     return fns.voice_settings_get();
   }),
-  voice_status: vi.fn(async (): Promise<VoiceStatusOut> => ({ speaking: false, queue: 0, waiting: [], muted: false, quiet_hours_now: false, settings: clone(state.voice),
+  voice_status: vi.fn(async (): Promise<VoiceStatusOut> => ({ speaking: false, queue: 0, waiting: [], muted: false, quiet_hours_now: false, settings: clone(state.voice), dictation: clone(state.dictation),
     events: ["question", "gate", "planner_reply", "done", "blocked", "speak"], reply_modes: ["always", "unfocused", "on_press"],
     engines: [{ name: "kokoro", enabled: true, available: true, detail: "54 voices" }, { name: "say", enabled: true, available: true, detail: "macOS say" }] })),
   voice_speak: vi.fn(async (_a: { text?: string; message_id?: string }) => ({ id: "v1", position: 1, queued: true })),
   voice_stop: vi.fn(async (_a: { keep_queue?: boolean } = {}) => ({ stopped: true })),
-  voice_test: vi.fn(async (_a: { engine?: string } = {}) => ({ id: "t1", position: 1, queued: true })),
-  voice_voices: vi.fn(async () => ({ voices: { kokoro: ["af_heart", "am_michael"], say: ["Samantha"] } })),
+  voice_test: vi.fn(async (_a: { engine?: string; text?: string; voice?: string; wait?: boolean } = {}): Promise<{ id: string; position: number; queued: boolean; outcome?: "spoken" | "failed"; engine?: string; error?: string; note?: string }> => ({ id: "t1", position: 1, queued: true, outcome: "spoken", engine: "kokoro" })),
+  voice_voices: vi.fn(async () => ({ chosen: state.voice.voice, voices: [
+    { id: "aria", name: "Aria", ready: true }, { id: "theo", name: "Theo", ready: false, downloading: true, progress: 0.4 }, { id: "mac", name: "Mac voice", ready: true },
+  ] })),
+  onVoiceLevel: vi.fn(() => () => {}),
+  onVoicePrep: vi.fn(() => () => {}),
   voice_history: vi.fn(async () => []),
+  voice_model_status: vi.fn(async () => clone(state.dictation)),
+  voice_model_install: vi.fn(async () => { state.dictation.model.installing = true; return clone(state.dictation); }),
+  voice_model_remove: vi.fn(async () => { state.dictation.model.installed = false; return clone(state.dictation); }),
+  onVoiceModel: vi.fn(() => () => {}),
+  conversationStart: vi.fn(async (workspaceId: string, cardId: string, label: string) => { fireConversation({ state: "listening", level: 0, binding: { workspace_id: workspaceId, card_id: cardId || undefined, label } }); }),
+  conversationStop: vi.fn(async () => { fireConversation({ state: "off", level: 0 }); }),
+  conversationState: vi.fn(async () => ({ state: "off", level: 0 }) as ConversationView),
+  onConversation: vi.fn((cb: (s: ConversationView) => void) => {
+    conversation.add(cb);
+    return () => void conversation.delete(cb);
+  }),
+  dictationStart: vi.fn(async () => {}),
+  dictationStop: vi.fn(async () => state.dictationText),
+  dictationCancel: vi.fn(async () => {}),
+  onDictation: vi.fn(() => () => {}),
   onVoiceState: vi.fn((cb: (s: VoiceState) => void) => {
     voiceState.add(cb);
     return () => void voiceState.delete(cb);
@@ -895,4 +921,9 @@ export const mocks = fns;
 
 /** Listeners of voice:state; fireVoiceState plays one. */
 const voiceState = new Set<(s: VoiceState) => void>();
+const conversation = new Set<(s: ConversationView) => void>();
+/** Pushes a conversation state to the orb, as Go's voice:conversation event does. */
+export function fireConversation(s: ConversationView) {
+  for (const cb of [...conversation]) cb(s);
+}
 export const fireVoiceState = (s: VoiceState) => voiceState.forEach((cb) => cb(s));

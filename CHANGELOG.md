@@ -8,9 +8,11 @@ for its "What's new" window.
 ## [Unreleased]
 
 ### Added
-- Hadron can speak, off until you turn it on. It reads a card's question, a card waiting for your go, the planner's replies, blocked cards and cards that finish (several at once become one line), using your local Kokoro server or the macOS voice. Mute, quiet hours, per-workspace settings and a mode for when replies are read come with it, and agents can use the new voice tools.
-- Settings → Voice turns voice on and picks the engine, the voice, speed, volume, what is said, when planner replies are read (always, only when Hadron isn't focused, or only when you press speak), quiet hours and per-workspace voices. A speaker in the title bar mutes voice for an hour or stops it mid-sentence.
+- Talk with Hadron: the waveform button in a chat header starts a hands-free conversation. Speak, pause, and Hadron sends it and reads the reply aloud, then listens again; talk over it to interrupt. A floating orb shows when it listens, thinks and speaks; tap it, press Esc or say "stop" to end.
+- Hadron can speak. Turn it on with the speaker in the planner chat's header: it reads a card's question, a card waiting for your go, the planner's replies, blocked cards and finished cards (several at once become one line). It starts speaking at once with your Mac's voice, and fetches its own voices by itself the first time; there is nothing to set up.
+- The speaker's menu has everything else: a voice (Aria, Bella, Nova, Theo, Adam, George or your Mac's voice, each with a sample), what to read aloud, when (always, when Hadron isn't in front, or only when you ask), mute for an hour or until tomorrow, and quiet hours. While Hadron speaks, the speaker shows a level meter, and a click stops it.
 - Every chat message has a speak button that reads it aloud now, and stops it when pressed again.
+- Dictation: hold the mic button in any chat, or hold ⌥Space while typing, and what you say goes into the message for you to send. It runs on this Mac and gets ready by itself the first time. Hadron stops talking while you dictate and listens only while you hold.
 
 ## [0.2.47] - 2026-11-28
 

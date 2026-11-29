@@ -1,3 +1,4 @@
+import { TalkButton, VoiceButton } from "./Voice";
 import * as api from "../api";
 import { useGlassOverlay } from "../state/useGlassOverlay";
 import type { Board } from "../state/useBoard";
@@ -75,6 +76,8 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
           <button className={view === "chat" ? "on" : ""} aria-pressed={view === "chat"} title={withChord("Chat", "view.terminal")} onClick={() => setView("chat")}><Icon name="chat" size={13} />Chat</button>
           <button className={view === "terminal" ? "on" : ""} aria-pressed={view === "terminal"} title={withChord("Terminal", "view.terminal")} onClick={() => setView("terminal")}><Icon name="term" size={13} />Terminal</button>
         </div>
+        <TalkButton workspaceId={ws.id} label="the planner" />
+        <VoiceButton />
         <button className="ibtn hide-narrow" onClick={() => void actions.setFullscreen(isFull ? "" : "planner")} aria-label={isFull ? "Exit full screen" : "Full screen"} title={isFull ? "Exit full screen (Esc, or ⇧Esc in the terminal)" : withChord("Full screen", "view.full")}>
           <Icon name={isFull ? "shrink" : "expand"} />
         </button>

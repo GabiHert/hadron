@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -25,6 +26,10 @@ type VoiceSpeakOut struct {
 	Position int    `json:"position,omitempty" jsonschema:"its place in the queue; 1 is next"`
 	Queued   bool   `json:"queued"`
 	Stopped  bool   `json:"stopped,omitempty" jsonschema:"the message was speaking and was stopped instead"`
+	Outcome  string `json:"outcome,omitempty" jsonschema:"with wait: spoken, failed, stopped or dropped"`
+	Engine   string `json:"engine,omitempty" jsonschema:"with wait: the engine that spoke"`
+	Error    string `json:"error,omitempty" jsonschema:"with wait: why it failed, for logs"`
+	Note     string `json:"note,omitempty" jsonschema:"with wait: one plain line for the user when something is off, such as the Mac's sound being off"`
 	Reason   string `json:"reason,omitempty" jsonschema:"why it was not queued: voice off, muted, quiet hours, an event switched off"`
 }
 
@@ -36,13 +41,33 @@ type VoiceStopIn struct {
 // VoiceStatusOut is what voice_status returns.
 type VoiceStatusOut struct {
 	voice.State
-	Waiting []voice.Spoken `json:"waiting"`
-	Engines []EngineStatus `json:"engines"`
-	Muted   bool           `json:"muted"`
-	Quiet   bool           `json:"quiet_hours_now"`
-	Setting voice.Settings `json:"settings"`
-	Events  []string       `json:"events"`
-	Modes   []string       `json:"reply_modes"`
+	Waiting   []voice.Spoken  `json:"waiting"`
+	Engines   []EngineStatus  `json:"engines"`
+	Muted     bool            `json:"muted"`
+	Quiet     bool            `json:"quiet_hours_now"`
+	Setting   voice.Settings  `json:"settings"`
+	Events    []string        `json:"events"`
+	Modes     []string        `json:"reply_modes"`
+	Dictation DictationStatus `json:"dictation"`
+}
+
+// DictationStatus says what dictation would use and what runs now.
+type DictationStatus struct {
+	Model     voice.ModelStatus `json:"model"`
+	WorkerPID int               `json:"worker_pid,omitempty" jsonschema:"the speech worker's process while it is loaded; it exits after 30 s idle"`
+	SttURL    string            `json:"stt_url,omitempty"`
+}
+
+func dictationStatus(c *Call, s voice.Settings) DictationStatus {
+	d := DictationStatus{SttURL: s.SttURL}
+	if m := c.Deps.VoiceModels; m != nil {
+		d.Model = m.Status()
+	}
+	d.Model.Custom = s.SttModel
+	if c.Deps.STTWorkerPID != nil {
+		d.WorkerPID = c.Deps.STTWorkerPID()
+	}
+	return d
 }
 
 // EngineStatus says whether an engine can speak now.
@@ -56,8 +81,10 @@ type EngineStatus struct {
 // VoiceSettingsSetIn is the input of voice_settings_set. Fields left out are kept.
 type VoiceSettingsSetIn struct {
 	Enabled    *bool                               `json:"enabled,omitempty" jsonschema:"voice at all"`
-	Engines    *[]string                           `json:"engines,omitempty" jsonschema:"the whole engine order: kokoro, say"`
-	KokoroURL  *string                             `json:"kokoro_url,omitempty" jsonschema:"the Kokoro server on this Mac; only loopback addresses"`
+	Voice      *string                             `json:"voice,omitempty" jsonschema:"the voice: aria, bella, nova, theo, adam, george, or mac (the Mac's own voice)"`
+	Seen       *bool                               `json:"seen,omitempty" jsonschema:"the first-use popover was answered"`
+	Engines    *[]string                           `json:"engines,omitempty" jsonschema:"advanced: the whole engine order, kokoro and say; Hadron picks it by itself"`
+	KokoroURL  *string                             `json:"kokoro_url,omitempty" jsonschema:"advanced: a Kokoro server on this Mac to use instead of Hadron's own voice; empty goes back to Hadron's own"`
 	Voices     map[string]string                   `json:"voices,omitempty" jsonschema:"voices to set, by engine; an empty value goes back to the engine's default; engines left out are kept"`
 	Speed      *float64                            `json:"speed,omitempty" jsonschema:"0.5 to 2"`
 	Volume     *float64                            `json:"volume,omitempty" jsonschema:"0 to 1"`
@@ -65,6 +92,8 @@ type VoiceSettingsSetIn struct {
 	ReplyMode  *string                             `json:"reply_mode,omitempty" jsonschema:"always, unfocused or on_press"`
 	Quiet      *voice.QuietHours                   `json:"quiet_hours,omitempty" jsonschema:"the whole quiet-hours setting"`
 	Mute       *string                             `json:"mute,omitempty" jsonschema:"off, 1h (one hour) or tomorrow (until 08:00 tomorrow)"`
+	SttURL     *string                             `json:"stt_url,omitempty" jsonschema:"a transcription server on this Mac tried first for dictation; empty removes it"`
+	SttModel   *string                             `json:"stt_model,omitempty" jsonschema:"a whisper.cpp model file to use instead of the downloaded one; empty goes back to the download"`
 	Workspaces map[string]*voice.WorkspaceSettings `json:"workspaces,omitempty" jsonschema:"workspace overrides to set, by workspace id; null removes one; others are kept"`
 }
 
@@ -80,18 +109,23 @@ type VoiceSettingsOut struct {
 type VoiceTestIn struct {
 	Text   string `json:"text,omitempty" jsonschema:"what to say; a short test line when left out"`
 	Engine string `json:"engine,omitempty" jsonschema:"kokoro or say: test only that engine; left out, the settings' order"`
-	Voice  string `json:"voice,omitempty" jsonschema:"a voice to try for that engine, without saving it"`
-}
-
-// VoiceVoicesIn is the input of voice_voices.
-type VoiceVoicesIn struct {
-	Engine string `json:"engine,omitempty" jsonschema:"kokoro or say; both when left out"`
+	Voice  string `json:"voice,omitempty" jsonschema:"a voice to play a sample of, without choosing it: aria, bella, nova, theo, adam, george or mac"`
+	Wait   bool   `json:"wait,omitempty" jsonschema:"wait (up to 40 s) until the line has played or failed, and return the outcome and any error"`
 }
 
 // VoiceVoicesOut is what voice_voices returns.
 type VoiceVoicesOut struct {
-	Voices map[string][]string `json:"voices" jsonschema:"voice names by engine"`
-	Errors map[string]string   `json:"errors,omitempty" jsonschema:"why an engine's voices could not be listed"`
+	Chosen string        `json:"chosen"`
+	Voices []VoiceChoice `json:"voices"`
+}
+
+// VoiceChoice is one voice in the menu.
+type VoiceChoice struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Ready       bool    `json:"ready" jsonschema:"on this Mac now; until then the Mac voice speaks for it"`
+	Downloading bool    `json:"downloading,omitempty"`
+	Progress    float64 `json:"progress,omitempty" jsonschema:"0 to 1 while downloading"`
 }
 
 // VoiceHistoryIn is the input of voice_history.
@@ -110,8 +144,9 @@ func needVoice(c *Call) (*voice.Service, error) {
 	return c.Deps.Voice, nil
 }
 
-// engineStatus checks each engine quickly: say is always there; Kokoro must answer.
-func engineStatus(ctx context.Context, s voice.Settings) []EngineStatus {
+// engineStatus says which engines can speak now: say always; Hadron's own Kokoro voice once its
+// model is on disk, or a Kokoro server override when one is set and answers.
+func engineStatus(ctx context.Context, c *Call, s voice.Settings) []EngineStatus {
 	var out []EngineStatus
 	for _, name := range voice.EngineNames {
 		es := EngineStatus{Name: name, Enabled: contains(s.Engines, name)}
@@ -119,13 +154,27 @@ func engineStatus(ctx context.Context, s voice.Settings) []EngineStatus {
 		case "say":
 			es.Available, es.Detail = true, "macOS say"
 		case "kokoro":
-			cctx, cancel := context.WithTimeout(ctx, time.Second)
-			v, err := voice.KokoroEngine{BaseURL: s.KokoroURL}.Voices(cctx)
-			cancel()
-			if err != nil {
-				es.Detail = err.Error()
-			} else {
-				es.Available, es.Detail = true, fmt.Sprintf("%d voices at %s", len(v), s.KokoroURL)
+			if s.KokoroURL != "" {
+				cctx, cancel := context.WithTimeout(ctx, time.Second)
+				_, err := voice.KokoroEngine{BaseURL: s.KokoroURL}.Voices(cctx)
+				cancel()
+				es.Available, es.Detail = err == nil, "server override "+s.KokoroURL
+				if err != nil {
+					es.Detail = err.Error()
+				}
+			} else if k := c.Deps.VoiceKokoro; k != nil {
+				st := k.Status()
+				es.Available = st.Installed
+				switch {
+				case st.Installed:
+					es.Detail = "Hadron's voice is ready"
+				case st.Installing:
+					es.Detail = fmt.Sprintf("getting ready, %d%%", int(100*float64(st.Done)/float64(max(st.Total, 1))))
+				case st.Error != "":
+					es.Detail = st.Error
+				default:
+					es.Detail = "downloads the first time voice is on"
+				}
 			}
 		}
 		out = append(out, es)
@@ -134,7 +183,7 @@ func engineStatus(ctx context.Context, s voice.Settings) []EngineStatus {
 }
 
 func registerVoice(r *Registry) {
-	Register(r, Spec{Name: "voice_speak", Description: "Say something aloud through Hadron's voice. It returns at once with the queued item; speech plays on its own, one item at a time, after questions and gates. It follows Settings, Voice: off, muted, quiet hours and the speak switch hold it, and the result says why. With message_id it reads that chat message now (the speak button on a bubble), and pressed again while that message speaks, it stops it."},
+	Register(r, Spec{Name: "voice_speak", Description: "Say something aloud through Hadron's voice. It returns at once with the queued item; speech plays on its own, one item at a time, after questions and gates. It follows the voice settings: off, muted, quiet hours and the speak switch hold it, and the result says why. With message_id it reads that chat message now (the speak button on a bubble), and pressed again while that message speaks, it stops it."},
 		func(ctx context.Context, c *Call, in VoiceSpeakIn) (VoiceSpeakOut, error) {
 			if _, err := needVoice(c); err != nil {
 				return VoiceSpeakOut{}, err
@@ -207,8 +256,8 @@ func registerVoice(r *Registry) {
 		func(ctx context.Context, c *Call, in struct{}) (VoiceStatusOut, error) {
 			s := VoiceSettings(c.Store)
 			now := time.Now()
-			out := VoiceStatusOut{Engines: engineStatus(ctx, s), Muted: now.Before(s.MutedUntil), Quiet: s.Quiet.InQuietHours(now),
-				Setting: s, Events: voice.Events, Modes: voice.ReplyModes, Waiting: []voice.Spoken{}}
+			out := VoiceStatusOut{Engines: engineStatus(ctx, c, s), Muted: now.Before(s.MutedUntil), Quiet: s.Quiet.InQuietHours(now),
+				Setting: s, Events: voice.Events, Modes: voice.ReplyModes, Waiting: []voice.Spoken{}, Dictation: dictationStatus(c, s)}
 			if v := c.Deps.Voice; v != nil {
 				out.State = v.State()
 				if w := v.Waiting(); w != nil {
@@ -233,15 +282,24 @@ func registerVoice(r *Registry) {
 			if in.Enabled != nil {
 				s.Enabled = *in.Enabled
 			}
+			if in.Voice != nil {
+				s.Voice = *in.Voice
+			}
+			if in.Seen != nil {
+				s.Seen = *in.Seen
+			}
 			if in.Engines != nil {
 				s.Engines = *in.Engines
 			}
 			if in.KokoroURL != nil {
-				u, err := voice.LoopbackURL(*in.KokoroURL)
-				if err != nil {
-					return VoiceSettingsOut{}, err
+				s.KokoroURL = ""
+				if strings.TrimSpace(*in.KokoroURL) != "" {
+					u, err := voice.LoopbackURL(*in.KokoroURL)
+					if err != nil {
+						return VoiceSettingsOut{}, err
+					}
+					s.KokoroURL = u
 				}
-				s.KokoroURL = u
 			}
 			for k, v := range in.Voices {
 				if !contains(voice.EngineNames, k) {
@@ -276,6 +334,12 @@ func registerVoice(r *Registry) {
 			}
 			if in.Quiet != nil {
 				s.Quiet = *in.Quiet
+			}
+			if in.SttURL != nil {
+				s.SttURL = strings.TrimSpace(*in.SttURL)
+			}
+			if in.SttModel != nil {
+				s.SttModel = strings.TrimSpace(*in.SttModel)
 			}
 			if in.Mute != nil {
 				now := time.Now()
@@ -315,10 +379,14 @@ func registerVoice(r *Registry) {
 			if v := c.Deps.Voice; v != nil && (!s.Enabled || time.Now().Before(s.MutedUntil)) {
 				v.Stop(true)
 			}
+			// On, and Hadron's own voice is used: fetch it now, quietly, while the Mac voice speaks.
+			if k := c.Deps.VoiceKokoro; k != nil && s.Enabled && s.KokoroURL == "" {
+				k.Prepare()
+			}
 			return voiceSettingsOut(c), nil
 		})
 
-	Register(r, Spec{Name: "voice_test", Description: "Speak a test line now, whatever the switches, mute and quiet hours say, to hear a voice. engine tests only kokoro or only say; voice tries a voice without saving it. It returns at once; voice_history shows how it went."},
+	Register(r, Spec{Name: "voice_test", Description: "Speak a line now, whatever the switches, mute and quiet hours say: the play button on a voice, or a check. voice plays a sample of that voice without choosing it (aria, bella, nova, theo, adam, george, mac); a voice still downloading is played by the Mac voice. With wait it returns how it went and a plain note when something is wrong, such as the Mac's sound being off."},
 		func(ctx context.Context, c *Call, in VoiceTestIn) (VoiceSpeakOut, error) {
 			if _, err := needVoice(c); err != nil {
 				return VoiceSpeakOut{}, err
@@ -326,52 +394,61 @@ func registerVoice(r *Registry) {
 			if in.Engine != "" && !contains(voice.EngineNames, in.Engine) {
 				return VoiceSpeakOut{}, fmt.Errorf("engine %q must be one of %s", in.Engine, strings.Join(voice.EngineNames, ", "))
 			}
+			s := VoiceSettings(c.Store)
+			v := s.VoiceFor("")
+			if in.Voice != "" {
+				if voice.VoiceByID(in.Voice).ID != in.Voice {
+					return VoiceSpeakOut{}, fmt.Errorf("voice %q must be one of %s", in.Voice, strings.Join(voice.VoiceIDs(), ", "))
+				}
+				v = voice.VoiceByID(in.Voice)
+			}
 			text := strings.TrimSpace(in.Text)
 			if text == "" {
-				text = "Hadron's voice works."
-				if in.Engine != "" {
-					text = "Hadron's voice works, with " + in.Engine + "."
+				text = "Hi, I'm " + v.Name + "."
+				if v.ID == "mac" {
+					text = "Hi, this is your Mac's voice."
 				}
 			}
-			s := VoiceSettings(c.Store)
-			voices := s.Voices
-			if in.Voice != "" {
-				voices = map[string]string{}
-				for k, v := range s.Voices {
-					voices[k] = v
-				}
-				voices[firstNonBlank(in.Engine, firstEngine(s))] = in.Voice
-			}
+			voices := s.VoicesFor("")
+			voices["kokoro"] = v.ID
 			it := voice.Item{Text: text, Source: "test", Engine: in.Engine, Options: voice.SpeakOptions{Voices: voices, Speed: s.Speed}}
 			id, err := c.Deps.Voice.SpeakNow(it)
 			if err != nil {
 				return VoiceSpeakOut{}, err
 			}
-			return VoiceSpeakOut{ID: id, Position: 1, Queued: true}, nil
+			out := VoiceSpeakOut{ID: id, Position: 1, Queued: true}
+			if in.Wait {
+				wctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+				defer cancel()
+				h, ok := c.Deps.Voice.Outcome(wctx, id)
+				if !ok {
+					out.Outcome, out.Error = "failed", "the line did not finish within 40 seconds"
+				} else {
+					out.Outcome, out.Engine, out.Error = h.Outcome, h.Engine, h.Error
+				}
+				out.Note = voiceNote(ctx, out, v)
+			}
+			return out, nil
 		})
 
-	Register(r, Spec{Name: "voice_voices", Description: "List the voices each engine offers: macOS say's installed voices and the Kokoro server's voices. An engine that cannot be reached is named in errors."},
-		func(ctx context.Context, c *Call, in VoiceVoicesIn) (VoiceVoicesOut, error) {
-			if in.Engine != "" && !contains(voice.EngineNames, in.Engine) {
-				return VoiceVoicesOut{}, fmt.Errorf("engine %q must be one of %s", in.Engine, strings.Join(voice.EngineNames, ", "))
-			}
-			out := VoiceVoicesOut{Voices: map[string][]string{}, Errors: map[string]string{}}
+	Register(r, Spec{Name: "voice_voices", Description: "The voices to choose from, by friendly name, with whether each is ready on this Mac or still downloading. Hadron fetches its voices by itself; the Mac voice is always ready."},
+		func(ctx context.Context, c *Call, in struct{}) (VoiceVoicesOut, error) {
 			s := VoiceSettings(c.Store)
-			cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			defer cancel()
-			if in.Engine == "" || in.Engine == "say" {
-				if v, err := voice.SayVoices(cctx); err != nil {
-					out.Errors["say"] = err.Error()
-				} else {
-					out.Voices["say"] = v
-				}
+			st := voice.ModelStatus{Installed: true}
+			if k := c.Deps.VoiceKokoro; k != nil && s.KokoroURL == "" {
+				st = k.Status()
 			}
-			if in.Engine == "" || in.Engine == "kokoro" {
-				if v, err := (voice.KokoroEngine{BaseURL: s.KokoroURL}).Voices(cctx); err != nil {
-					out.Errors["kokoro"] = err.Error()
-				} else {
-					out.Voices["kokoro"] = v
+			out := VoiceVoicesOut{Chosen: s.Voice, Voices: []VoiceChoice{}}
+			for _, v := range voice.Voices {
+				ch := VoiceChoice{ID: v.ID, Name: v.Name, Ready: true}
+				if v.Engine == "kokoro" {
+					ch.Ready = st.Installed
+					ch.Downloading = st.Installing
+					if st.Total > 0 {
+						ch.Progress = float64(st.Done) / float64(st.Total)
+					}
 				}
+				out.Voices = append(out.Voices, ch)
 			}
 			return out, nil
 		})
@@ -390,9 +467,67 @@ func registerVoice(r *Registry) {
 		})
 }
 
-func firstEngine(s voice.Settings) string {
-	if len(s.Engines) > 0 {
-		return s.Engines[0]
+func registerVoiceModels(r *Registry) {
+	Register(r, Spec{Name: "voice_model_status", Description: "Whether the speech model for dictation is installed (about 190 MB, whisper small.en), how a download goes, a model file chosen instead, and the speech worker's process while it runs."},
+		func(ctx context.Context, c *Call, in struct{}) (DictationStatus, error) {
+			return dictationStatus(c, VoiceSettings(c.Store)), nil
+		})
+
+	Register(r, Spec{Name: "voice_model_install", Description: "Download the speech model for dictation (about 190 MB) in the background, checking its pinned sha256. It returns at once; voice_model_status shows the progress. Only the user and the planner may.",
+		Mutates: true, Entities: []string{"settings"}},
+		func(ctx context.Context, c *Call, in struct{}) (DictationStatus, error) {
+			if err := userOrPlanner(c, "install the speech model"); err != nil {
+				return DictationStatus{}, err
+			}
+			if c.Deps.VoiceModels == nil {
+				return DictationStatus{}, errors.New("dictation is not available here")
+			}
+			c.Deps.VoiceModels.Install()
+			return dictationStatus(c, VoiceSettings(c.Store)), nil
+		})
+
+	Register(r, Spec{Name: "voice_model_remove", Description: "Delete the downloaded speech model, or stop a download. Dictation then needs it installed again or another model file. Only the user and the planner may.",
+		Mutates: true, Entities: []string{"settings"}},
+		func(ctx context.Context, c *Call, in struct{}) (DictationStatus, error) {
+			if err := userOrPlanner(c, "remove the speech model"); err != nil {
+				return DictationStatus{}, err
+			}
+			if c.Deps.VoiceModels == nil {
+				return DictationStatus{}, errors.New("dictation is not available here")
+			}
+			if err := c.Deps.VoiceModels.Remove(); err != nil {
+				return DictationStatus{}, err
+			}
+			return dictationStatus(c, VoiceSettings(c.Store)), nil
+		})
+}
+
+// voiceNote is one plain line for the user about a test, or "" when all is well. It never shows
+// a URL, a path or an error trace: the detail stays in voice_history.
+func voiceNote(ctx context.Context, out VoiceSpeakOut, chosen voice.Voice) string {
+	switch out.Outcome {
+	case "spoken":
+		if macSoundOff(ctx) {
+			return "Your Mac's sound is off."
+		}
+		if chosen.Engine == "kokoro" && out.Engine == "say" {
+			return chosen.Name + " is still getting ready, so the Mac voice spoke for now."
+		}
+		return ""
+	case "stopped":
+		return ""
 	}
-	return "say"
+	return "Hadron couldn't speak just now."
+}
+
+// macSoundOff reads the output volume; muted or at zero means nothing will be heard.
+var macSoundOff = func(ctx context.Context) bool {
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(cctx, "/usr/bin/osascript", "-e", "set v to get volume settings", "-e", "(output muted of v as text) & \" \" & (output volume of v as text)").Output()
+	if err != nil {
+		return false
+	}
+	f := strings.Fields(string(b))
+	return len(f) == 2 && (f[0] == "true" || f[1] == "0")
 }

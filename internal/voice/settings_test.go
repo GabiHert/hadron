@@ -24,7 +24,7 @@ func TestDefaultsAreOffAndValid(t *testing.T) {
 func TestNormalize(t *testing.T) {
 	s := Settings{Enabled: true, Speed: 9, Volume: -1, Events: map[string]bool{"done": false, "bogus": true}, ReplyMode: "loud",
 		Workspaces: map[string]WorkspaceSettings{"w1": {}}}.Normalize()
-	if s.Speed != 2 || s.Volume != 0 || s.ReplyMode != ReplyAlways || s.KokoroURL != DefaultKokoroURL {
+	if s.Speed != 2 || s.Volume != 0 || s.ReplyMode != ReplyAlways || s.KokoroURL != "" || s.Voice != DefaultVoice {
 		t.Fatalf("normalize = %+v", s)
 	}
 	if s.Events["done"] || !s.Events["question"] {
@@ -40,8 +40,8 @@ func TestNormalize(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	bad := []Settings{
-		{Engines: []string{"siri"}, KokoroURL: DefaultKokoroURL},
-		{Engines: []string{"say", "say"}, KokoroURL: DefaultKokoroURL},
+		{Engines: []string{"siri"}},
+		{Engines: []string{"say", "say"}},
 		{KokoroURL: "http://203.0.113.7:8880"},
 		{KokoroURL: DefaultKokoroURL, ReplyMode: "sometimes"},
 		{KokoroURL: DefaultKokoroURL, Quiet: QuietHours{From: "25:00"}},
@@ -122,14 +122,23 @@ func TestDecide(t *testing.T) {
 
 func TestVoicesFor(t *testing.T) {
 	s := Defaults()
-	s.Voices = map[string]string{"kokoro": "af_heart", "say": "Samantha"}
-	s.Workspaces["w"] = WorkspaceSettings{Voices: map[string]string{"kokoro": "am_michael"}}
-	v := s.VoicesFor("w")
-	if v["kokoro"] != "am_michael" || v["say"] != "Samantha" {
+	s.Voice = "theo"
+	s.Voices = map[string]string{"say": "Samantha"}
+	s.Workspaces["w"] = WorkspaceSettings{Speaker: "bella"}
+	if v := s.VoicesFor("w"); v["kokoro"] != "bella" || v["say"] != "Samantha" {
 		t.Fatalf("voices = %v", v)
 	}
-	if s.VoicesFor("other")["kokoro"] != "af_heart" {
+	if s.VoicesFor("other")["kokoro"] != "theo" {
 		t.Fatal("other workspaces keep the global voice")
+	}
+	if VoiceByID("nope").ID != DefaultVoice || VoiceByID("mac").Engine != "say" {
+		t.Fatal("voice lookup")
+	}
+	if len(Voices) < 3 || Voices[len(Voices)-1].ID != "mac" {
+		t.Fatalf("voices = %+v", Voices)
+	}
+	if err := (Settings{Voice: "siri"}).Validate(); err == nil {
+		t.Fatal("an unknown voice is refused")
 	}
 }
 

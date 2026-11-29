@@ -102,6 +102,9 @@ func (e KokoroEngine) Synthesize(ctx context.Context, text string, opts SpeakOpt
 		return err
 	}
 	voice := opts.VoiceFor("kokoro")
+	if v := VoiceByID(voice); v.ID == voice && v.KokoroName != "" {
+		voice = v.KokoroName
+	}
 	if voice == "" {
 		voice = DefaultKokoroVoice
 	}

@@ -62,6 +62,14 @@ type App struct {
 	// voice speaks; voiceDone gathers finished cards into one line.
 	voice     *voice.Service
 	voiceDone *voice.Batch
+	// dict is push-to-talk dictation: the mic helper, the speech worker and its model.
+	dict *dictationParts
+	// kokoro is Hadron's own voice worker.
+	kokoro *voice.KokoroWorker
+	// talk is the hands-free conversation; router sends speech through its echo-cancelled
+	// speaker while it runs.
+	talk   *voice.Conversation
+	router *voice.RoutedPlayer
 	// guard keeps ⌘Q, the menu's Quit and the Dock's from quitting by accident.
 	guard *quitguard.Guard
 
@@ -172,15 +180,23 @@ func New(st *store.Store) *App {
 			}
 			return exec.Command("/usr/bin/open", u).Run()
 		}}
+	// Hadron's own Kokoro voice: a worker started on the first line and stopped when idle, with its
+	// model fetched the first time voice is on. The Mac voice speaks until it is ready.
+	a.kokoro = &voice.KokoroWorker{Bin: helperPath("hadron-tts"), Dir: filepath.Join(run.Home(), "voice", "models"), Idle: 90 * time.Second,
+		OnModel: func(ms voice.ModelStatus) { a.emit(actions.EventVoicePrep, ms) },
+		Log:     func(line string) { a.log.Warn("voice worker", "line", line) }}
+	a.router = &voice.RoutedPlayer{Default: &voice.AfplayPlayer{OnLevel: func(l float64) { a.emit(actions.EventVoiceLevel, l) }}}
 	a.voice = voice.New(voice.Config{
-		EngineList: func() []voice.Engine { return actions.VoiceEngines(actions.VoiceSettings(st)) },
-		Player:     &voice.AfplayPlayer{},
+		EngineList: func() []voice.Engine { return actions.VoiceEngines(actions.VoiceSettings(st), a.kokoro) },
+		Player:     a.router,
 		Dir:        filepath.Join(run.Home(), "voice", "tmp"),
 		Volume:     func() float64 { return actions.VoiceSettings(st).Volume },
 		OnState:    func(vs voice.State) { a.emit(actions.EventVoiceState, vs) },
 	})
 	a.voiceDone = actions.NewDoneBatch(func() actions.Deps { return a.reg.Deps() })
-	a.reg = actions.NewRegistry(actions.Deps{Voice: a.voice, VoiceDone: a.voiceDone, Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
+	a.dict = newDictation(st, a.emit, a.voice, func(line string) { a.log.Warn("speech worker", "line", line) })
+	a.talk = newConversation(a, st)
+	a.reg = actions.NewRegistry(actions.Deps{VoiceTalk: a.talk, VoiceKokoro: a.kokoro, Voice: a.voice, VoiceDone: a.voiceDone, VoiceModels: a.dict.models, STTWorkerPID: a.dict.worker.PID, Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
 	a.integ.FieldChanged = a.reg.FieldChanged
 	a.integ.Events = a.reg.RunEvents
 	if err := a.integ.Sync(); err != nil {
@@ -281,6 +297,10 @@ func (a *App) startup(ctx context.Context) {
 	go a.sleepTimer(watchCtx)
 	go a.menuWatcher(watchCtx)
 	go a.voice.Run(watchCtx)
+	// A download cut short last time (a quit, a lost network) resumes now when voice is on.
+	if vs := actions.VoiceSettings(a.st); vs.Enabled && vs.KokoroURL == "" {
+		a.kokoro.Prepare()
+	}
 	go a.restoreSessions(ctx)
 }
 
@@ -431,7 +451,11 @@ func (a *App) shutdown() {
 		a.cancel()
 	}
 	a.mu.Unlock()
+	a.talk.Stop("")
 	a.voice.Close()
+	a.kokoro.Close()
+	a.dict.dict.Cancel()
+	a.dict.worker.Close()
 	a.mcp.Close()
 	a.sess.StopAll()
 	_ = a.st.Close()

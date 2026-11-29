@@ -2,78 +2,73 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { ChatLine } from "./components/Chat";
-import { resetVoiceView } from "./components/Voice";
-import { fireVoiceState, message, mocks, reset, state } from "./test/fakeApi";
+import { reloadVoiceSettings, resetConversationView, resetVoiceView } from "./components/Voice";
+import { fireConversation, fireVoiceState, message, mocks, reset, state } from "./test/fakeApi";
 
 vi.mock("./api", async () => (await import("./test/fakeApi")).apiMock);
 
 beforeEach(() => {
   reset();
   resetVoiceView();
+  resetConversationView();
 });
 
-async function openTab() {
+async function app() {
   const user = userEvent.setup();
   render(<App />);
   await screen.findByRole("heading", { name: "Acme" });
-  await user.click(screen.getByRole("button", { name: "Settings" }));
-  await user.click(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "Voice" }));
-  await screen.findByRole("heading", { name: "Voice" });
   return user;
 }
 
-describe("Settings → Voice", () => {
-  it("turns voice on, picks a reply mode, a voice, an event and a workspace override", async () => {
-    const user = await openTab();
-    const speak = screen.getByRole("checkbox", { name: "Speak" });
-    expect(speak).not.toBeChecked();
-    await user.click(speak);
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ enabled: true });
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Speak" })).toBeChecked());
-
-    await user.selectOptions(screen.getByRole("combobox", { name: "Read planner replies" }), "on_press");
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ reply_mode: "on_press" });
-    expect(within(screen.getByRole("combobox", { name: "Read planner replies" })).getByRole("option", { name: "Only when Hadron isn't focused" })).toBeInTheDocument();
-
-    await waitFor(() => expect(screen.getAllByRole("option", { name: "am_michael" }).length).toBeGreaterThan(0));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Kokoro voice" }), "am_michael");
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ voices: { kokoro: "am_michael" } });
-
-    await user.click(screen.getByRole("checkbox", { name: "A card is done" }));
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ events: { done: false } });
-
-    await user.selectOptions(screen.getByRole("combobox", { name: "Voice for Acme" }), "off");
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ workspaces: { w1: { voice: "off" } } });
-    await waitFor(() => expect(state.voice.workspaces.w1?.voice).toBe("off"));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Voice for Acme" }), "inherit");
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ workspaces: { w1: null } });
-
-    await user.click(screen.getByRole("button", { name: "Mute 1 hour" }));
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ mute: "1h" });
-    await screen.findByRole("button", { name: "Unmute" });
-
-    await user.click(screen.getAllByRole("button", { name: "Test" })[0]);
-    expect(mocks.voice_test).toHaveBeenCalled();
+describe("the chat header's speaker", () => {
+  it("asks once, then turns voice on and speaks at once with the Mac voice", async () => {
+    const user = await app();
+    await user.click(await screen.findByRole("button", { name: "Turn voice on" }));
+    const intro = screen.getByRole("dialog", { name: "Turn voice on" });
+    expect(intro).toHaveTextContent("Hadron will read questions and replies aloud.");
+    await user.click(within(intro).getByRole("button", { name: "Turn On" }));
+    expect(mocks.voice_settings_set).toHaveBeenCalledWith({ enabled: true, seen: true });
+    expect(mocks.voice_test).toHaveBeenCalledWith({ engine: "say", text: "Hi, I'm Hadron. I'll read questions and replies aloud." });
+    await screen.findByRole("button", { name: "Voice is on. Click to turn it off" });
+    // No settings tab for voice.
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    expect(within(screen.getByRole("navigation", { name: "Settings sections" })).queryByRole("button", { name: "Voice" })).toBeNull();
   });
-});
 
-describe("the title-bar speaker", () => {
-  it("is hidden while voice is off, mutes on click, and stops speech while speaking", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-    await screen.findByRole("heading", { name: "Acme" });
-    expect(screen.queryByRole("button", { name: "Mute voice for an hour" })).toBeNull();
-
+  it("shows a level meter while speaking and stops on click", async () => {
     state.voice.enabled = true;
-    const { reloadVoiceSettings } = await import("./components/Voice");
-    await act(() => reloadVoiceSettings());
-    await user.click(await screen.findByRole("button", { name: "Mute voice for an hour" }));
-    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ mute: "1h" });
-    await screen.findByRole("button", { name: /Voice muted until/ });
-
+    state.voice.seen = true;
+    const user = await app();
+    await screen.findByRole("button", { name: "Voice is on. Click to turn it off" });
     act(() => fireVoiceState({ speaking: true, queue: 0, current: { id: "x", text: "hi", source: "question", outcome: "spoken", started_at: "" } }));
     await user.click(screen.getByRole("button", { name: "Stop speaking" }));
-    expect(mocks.voice_stop).toHaveBeenCalledWith();
+    expect(mocks.voice_stop).toHaveBeenCalled();
+  });
+
+  it("opens the options: voices with samples, what to read, when, mute and quiet hours", async () => {
+    state.voice.enabled = true;
+    state.voice.seen = true;
+    const user = await app();
+    await user.click(await screen.findByRole("button", { name: "Voice options" }));
+    const pop = screen.getByRole("dialog", { name: "Voice options" });
+    await within(pop).findByRole("radio", { name: "Aria" });
+    expect(within(pop).getByRole("status", { name: "Theo is downloading" })).toBeInTheDocument();
+    await user.click(within(pop).getByRole("radio", { name: "Theo" }));
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ voice: "theo" });
+    mocks.voice_test.mockResolvedValueOnce({ id: "s", position: 1, queued: true, outcome: "spoken", engine: "say", note: "Your Mac's sound is off." });
+    await user.click(within(pop).getByRole("button", { name: "Play a sample of Aria" }));
+    expect(mocks.voice_test).toHaveBeenLastCalledWith({ voice: "aria", wait: true });
+    await within(pop).findByText("Your Mac's sound is off.");
+    await user.click(within(pop).getByRole("checkbox", { name: "Finished cards" }));
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ events: { done: false } });
+    await user.click(within(pop).getByRole("radio", { name: "Only when I ask" }));
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ reply_mode: "on_press" });
+    await user.click(within(pop).getByRole("button", { name: "For 1 hour" }));
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ mute: "1h" });
+    await user.click(within(pop).getByRole("checkbox", { name: "Quiet hours" }));
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ quiet_hours: { enabled: true, from: "22:00", to: "08:00" } });
+    // Nothing technical anywhere.
+    expect(pop.textContent).not.toMatch(/kokoro|server|url|model|engine|http|MB/i);
   });
 });
 
@@ -81,12 +76,10 @@ describe("the speak button on a bubble", () => {
   it("reads the message, and stops it when pressed while it speaks", async () => {
     state.voice.enabled = true;
     const user = userEvent.setup();
-    const m = message({ id: "m7", text: "The build passed." });
-    render(<ChatLine m={m} />);
-    const btn = await screen.findByRole("button", { name: "Read this message aloud" });
-    await user.click(btn);
+    render(<ChatLine m={message({ id: "m7", text: "The build passed." })} />);
+    await act(() => reloadVoiceSettings());
+    await user.click(await screen.findByRole("button", { name: "Read this message aloud" }));
     expect(mocks.voice_speak).toHaveBeenCalledWith({ message_id: "m7" });
-
     act(() => fireVoiceState({ speaking: true, queue: 0, current: { id: "v", text: "The build passed.", source: "speak", message_id: "m7", outcome: "spoken", started_at: "" } }));
     await user.click(screen.getByRole("button", { name: "Stop reading this message" }));
     expect(mocks.voice_stop).toHaveBeenCalledWith({ keep_queue: true });
@@ -96,5 +89,49 @@ describe("the speak button on a bubble", () => {
     render(<ChatLine m={message({ id: "m8", text: "Hi." })} />);
     await waitFor(() => expect(mocks.voice_settings_get).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Read this message aloud" })).toBeNull();
+  });
+});
+
+describe("dictation", () => {
+  it("holds the mic button to dictate and puts the text into the composer", async () => {
+    const user = await app();
+    const mic = (await screen.findAllByRole("button", { name: "Hold to dictate (or hold ⌥Space)" }))[0];
+    state.dictationText = "merge the billing fix";
+    await user.pointer({ keys: "[MouseLeft>]", target: mic });
+    expect(mocks.dictationStart).toHaveBeenCalled();
+    await user.pointer({ keys: "[/MouseLeft]", target: mic });
+    expect(mocks.dictationStop).toHaveBeenCalled();
+    await waitFor(() => expect(screen.getAllByRole("textbox").some((t) => (t as HTMLTextAreaElement).value === "merge the billing fix")).toBe(true));
+    expect(mocks.chat_send).not.toHaveBeenCalled();
+  });
+});
+
+describe("conversation", () => {
+  it("starts from the planner header, shows the orb through a turn, and ends on Esc", async () => {
+    const user = await app();
+    await user.click(screen.getByRole("button", { name: "Talk to the planner" }));
+    expect(mocks.conversationStart).toHaveBeenCalledWith(expect.any(String), "", "the planner");
+    await waitFor(() => expect(document.querySelector(".orb")).toHaveClass("listening"));
+    expect(screen.getByText("Listening")).toBeInTheDocument();
+    // The header button now ends it.
+    expect(screen.getAllByRole("button", { name: "End the conversation" })).toHaveLength(2);
+    act(() => fireConversation({ state: "thinking", level: 0, heard: "what needs me", binding: { workspace_id: "w1", label: "the planner" } }));
+    expect(screen.getAllByText("Thinking…").length).toBeGreaterThan(0);
+    expect(screen.getByText("what needs me")).toBeInTheDocument();
+    act(() => fireConversation({ state: "speaking", level: 0, binding: { workspace_id: "w1", label: "the planner" } }));
+    expect(screen.getByText("Speaking")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(mocks.conversationStop).toHaveBeenCalled();
+    await waitFor(() => expect(document.querySelector(".orb")).toBeNull());
+  });
+
+  it("ends when the orb is clicked, and shows why it could not start", async () => {
+    const user = await app();
+    await user.click(screen.getByRole("button", { name: "Talk to the planner" }));
+    await user.click(document.querySelector(".orb") as HTMLElement);
+    expect(mocks.conversationStop).toHaveBeenCalled();
+    mocks.conversationStart.mockRejectedValueOnce(new Error("macOS does not let Hadron use the microphone"));
+    await user.click(screen.getByRole("button", { name: "Talk to the planner" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("macOS does not let Hadron use the microphone");
   });
 });

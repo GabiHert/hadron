@@ -1,6 +1,6 @@
 # Voice
 
-Hadron can speak. Voice is off until the user turns it on in Settings, Voice. All audio is played by Hadron itself on this Mac; nothing is sent anywhere else.
+Hadron can speak. Voice is off until the user turns it on with the speaker in the planner chat's header; its menu holds the voice, what is read, when, mute and quiet hours. There is no Voice tab in Settings. All audio is played by Hadron itself on this Mac; nothing is sent anywhere else.
 
 What it says by itself, each switched on or off under `events`:
 - `question`: a card asks the user something with `question_ask` ("billing-fix asks: merge now?"). Dropped if answered before its turn.
@@ -11,7 +11,7 @@ What it says by itself, each switched on or off under `events`:
 
 Questions and gates go first, then replies and blocked reports, then finished cards. Something from a workspace the user is not looking at starts with that workspace's name. Mute, quiet hours and a workspace set to `off` keep Hadron quiet; the user can still press a message's speak button.
 
-Engines, tried in `engines` order: `kokoro` (a Kokoro speech server on this Mac, by default http://127.0.0.1:8880; Hadron never starts or stops it) and `say` (macOS, always there). If one fails, the next one speaks and the failed one is skipped for 30 seconds.
+Voices: `aria`, `bella`, `nova`, `theo`, `adam`, `george` (Hadron's own Kokoro voice, a worker that starts on the first line and exits after 90 s idle; its model downloads by itself the first time voice is on) and `mac` (macOS say). Until Hadron's voice is on this Mac, and whenever it fails, the Mac voice speaks instead. The user never sets up anything; `engines`, `kokoro_url`, `stt_url` and `stt_model` are advanced overrides for MCP only.
 
 Tools:
 - `voice_speak {text, priority?: low|normal, card?}` queues a line and returns at once with `queued` and `position`, or `reason` when voice is off, muted, in quiet hours or `speak` is switched off. Keep it short and worth hearing: one or two sentences, no code. Do not repeat what a question, gate or report already says; those are spoken anyway.
@@ -23,4 +23,8 @@ Tools:
 - `voice_voices {engine?}` lists the voices of say and Kokoro.
 - `voice_history {limit?}` lists what was said, stopped, dropped or failed, with the engine and error.
 
-Agents cannot open the microphone. Dictation is the user's own button and shortcut.
+Dictation: the user holds the mic button in a chat composer, or ⌥Space while typing, and the text goes into the message for them to send. Agents cannot open the microphone: dictation is the window's own binding, not a tool. It uses whisper.cpp in a worker process that loads on the first press and exits 30 seconds after the last, or a transcription server on this Mac set in `stt_url`.
+- `voice_model_status` says whether the speech model (about 190 MB) is installed, a model file chosen instead (`stt_model`), and the worker's process while it runs.
+- `voice_model_install` downloads it in the background with a pinned checksum; `voice_model_remove` deletes it. Only the user and the planner may.
+
+Conversation: the waveform button in a chat header (the planner's, or a card's) starts a hands-free conversation with that chat. Hadron listens, sends what the user says as their message when they pause, speaks the reply in full and listens again. The microphone stays open while it waits, so the user can add to what they said. The user can talk over Hadron to interrupt it. A floating orb shows listening, thinking and speaking; a click on it, the header button again, Esc, saying "stop" or "that's all", or five minutes without speech or reply ends it. While it runs, replies on that chat are spoken whatever the switches say, and everything else that would be spoken is held and summed up in one line at the end. Like dictation, only the window starts a conversation: no tool opens the microphone. If the planner is not running, Hadron says so and ends the conversation.

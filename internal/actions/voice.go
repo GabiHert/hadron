@@ -12,8 +12,14 @@ import (
 // SettingVoice holds the voice settings as one JSON object.
 const SettingVoice = "voice"
 
-// EventVoiceState is the Wails event that carries voice.State on every change.
-const EventVoiceState = "voice:state"
+// EventVoiceState is the Wails event that carries voice.State on every change; EventVoiceLevel
+// carries the loudness (0 to 1) about 20 times a second while speaking, for the level meter;
+// EventVoicePrep carries the download of Hadron's own voice.
+const (
+	EventVoiceState = "voice:state"
+	EventVoiceLevel = "voice:level"
+	EventVoicePrep  = "voice:prep"
+)
 
 // doneBatchWait is how long finished cards are gathered into one spoken line.
 const doneBatchWait = 4 * time.Second
@@ -31,13 +37,18 @@ func VoiceSettings(st *store.Store) voice.Settings {
 	return s.Normalize()
 }
 
-// VoiceEngines builds the engines in the order the settings give.
-func VoiceEngines(s voice.Settings) []voice.Engine {
+// VoiceEngines builds the engines in the order the settings give. Kokoro is Hadron's own voice
+// (own), unless the advanced kokoro_url override names a server. say is always there.
+func VoiceEngines(s voice.Settings, own voice.Engine) []voice.Engine {
 	var out []voice.Engine
 	for _, name := range s.Engines {
 		switch name {
 		case "kokoro":
-			out = append(out, voice.KokoroEngine{BaseURL: s.KokoroURL})
+			if s.KokoroURL != "" {
+				out = append(out, voice.KokoroEngine{BaseURL: s.KokoroURL})
+			} else if own != nil {
+				out = append(out, own)
+			}
 		case "say":
 			out = append(out, voice.SayEngine{})
 		}
@@ -65,6 +76,22 @@ func speakItem(deps Deps, ev voice.Event, it voice.Item, decided bool) (string, 
 		return "", 0, "voice is not available here"
 	}
 	s := VoiceSettings(deps.Store)
+	// A conversation the user started speaks its own chat's replies whatever the switches say,
+	// and holds everything else for one line when it ends.
+	if talk := deps.VoiceTalk; talk != nil && !ev.Force {
+		if talk.Claims(it) {
+			it.Priority = voice.High
+			it.Options = voice.SpeakOptions{Voices: s.VoicesFor(it.WorkspaceID), Speed: s.Speed}
+			id, pos, err := deps.Voice.Enqueue(it)
+			if err != nil {
+				return "", 0, err.Error()
+			}
+			return id, pos, ""
+		}
+		if talk.Hold(it) {
+			return "", 0, "held until the conversation ends"
+		}
+	}
 	ev.Focused = focused(deps)
 	if !decided {
 		if ok, why := s.Decide(ev, time.Now()); !ok {
@@ -138,6 +165,18 @@ func speakPlannerReply(deps Deps, workspaceID string, card *domain.Card, m domai
 
 // speakReport says a card's done or blocked report. Done cards are gathered into one line.
 func speakReport(deps Deps, card domain.Card, kind, text string) {
+	if talk := deps.VoiceTalk; talk != nil && deps.Voice != nil {
+		if b, ok := talk.Active(); ok && b.CardID == card.ID {
+			// Talking about this card: every report on it is the answer.
+			speakItem(deps, voice.Event{Kind: voice.EventBlocked, WorkspaceID: card.WorkspaceID}, voice.Item{
+				Text: text, Priority: voice.High, Source: "report", WorkspaceID: card.WorkspaceID, CardID: card.ID,
+			}, true)
+			return
+		}
+	}
+	if kind != "done" && kind != "blocked" {
+		return
+	}
 	if kind == "done" {
 		if deps.VoiceDone == nil || deps.Voice == nil {
 			return

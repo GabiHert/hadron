@@ -9,3 +9,6 @@ frontend/package.json.md5
 *.db
 *.db-wal
 *.db-shm
+helpers/whisper/build/
+helpers/mic/build/
+build/helpers/

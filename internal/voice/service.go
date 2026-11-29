@@ -167,6 +167,12 @@ func New(cfg Config) *Service {
 // for speech. A full queue drops its oldest lowest-priority item to make room, or refuses the
 // new item when that one would be the lowest.
 func (s *Service) Enqueue(it Item) (string, int, error) {
+	return s.enqueue(it, false)
+}
+
+// enqueue adds an item. With now, what plays is stopped and the new item goes first, in the same
+// locked step, so the stop can only ever hit an older item, never the one being added.
+func (s *Service) enqueue(it Item, now bool) (string, int, error) {
 	text := Clean(it.Text)
 	if text == "" {
 		return "", 0, errors.New("nothing to say: the text is empty once Markdown and code are left out")
@@ -190,8 +196,17 @@ func (s *Service) Enqueue(it Item) (string, int, error) {
 		s.record(*s.queue[victim], "", "dropped", "the queue was full")
 		s.queue = slices.Delete(s.queue, victim, victim+1)
 	}
+	if now {
+		if s.cancelCur != nil {
+			s.cancelCur()
+		}
+		s.jumpID = it.ID
+	}
 	s.queue = append(s.queue, &it)
 	pos := s.position(it.ID)
+	if now {
+		pos = 1
+	}
 	st := s.stateLocked()
 	s.mu.Unlock()
 	s.poke()
@@ -262,17 +277,8 @@ func (s *Service) StopMessage(messageID string) bool {
 // SpeakNow stops what plays and puts the item first, for a press on a message's speak button.
 func (s *Service) SpeakNow(it Item) (string, error) {
 	it.Priority = High
-	id, _, err := s.Enqueue(it)
-	if err != nil {
-		return "", err
-	}
-	s.mu.Lock()
-	s.jumpID = id
-	if s.cancelCur != nil {
-		s.cancelCur()
-	}
-	s.mu.Unlock()
-	return id, nil
+	id, _, err := s.enqueue(it, true)
+	return id, err
 }
 
 // State is the current state.
@@ -496,6 +502,9 @@ func (s *Service) synthesize(ctx context.Context, it *Item, text string, n int) 
 		if it.Engine != "" && e.Name() != it.Engine {
 			continue
 		}
+		if it.Engine == "" && e.Name() == "kokoro" && VoiceByID(it.Options.VoiceFor("kokoro")).Engine == "say" {
+			continue // the Mac voice was chosen
+		}
 		s.mu.Lock()
 		down := it.Engine == "" && s.cfg.Now().Before(s.downUntil[e.Name()])
 		s.mu.Unlock()
@@ -512,6 +521,10 @@ func (s *Service) synthesize(ctx context.Context, it *Item, text string, n int) 
 		if ctx.Err() != nil {
 			return synthResult{err: ctx.Err()}
 		}
+		if errors.Is(err, ErrVoiceNotReady) {
+			// Not a failure: the voice is downloading, and the next engine speaks meanwhile.
+			continue
+		}
 		errs = append(errs, err)
 		s.mu.Lock()
 		s.downUntil[e.Name()] = s.cfg.Now().Add(s.cfg.EngineBackoff)
@@ -522,4 +535,27 @@ func (s *Service) synthesize(ctx context.Context, it *Item, text string, n int) 
 		return synthResult{err: errors.New("no voice engine is available")}
 	}
 	return synthResult{err: errors.Join(errs...)}
+}
+
+// Outcome waits until the item id has played, failed or been dropped, and returns its history
+// entry. It reports false when ctx ends first.
+func (s *Service) Outcome(ctx context.Context, id string) (Spoken, bool) {
+	t := time.NewTicker(50 * time.Millisecond)
+	defer t.Stop()
+	for {
+		s.mu.Lock()
+		for i := len(s.history) - 1; i >= 0; i-- {
+			if s.history[i].ID == id {
+				h := s.history[i]
+				s.mu.Unlock()
+				return h, true
+			}
+		}
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return Spoken{}, false
+		case <-t.C:
+		}
+	}
 }

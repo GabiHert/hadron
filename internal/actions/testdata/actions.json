@@ -3915,6 +3915,21 @@
     ]
   },
   {
+    "name": "voice_model_install",
+    "mutates": true,
+    "fields": null
+  },
+  {
+    "name": "voice_model_remove",
+    "mutates": true,
+    "fields": null
+  },
+  {
+    "name": "voice_model_status",
+    "mutates": false,
+    "fields": null
+  },
+  {
     "name": "voice_settings_get",
     "mutates": false,
     "fields": null
@@ -3925,6 +3940,16 @@
     "fields": [
       {
         "name": "enabled",
+        "required": false,
+        "type": "boolean"
+      },
+      {
+        "name": "voice",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "seen",
         "required": false,
         "type": "boolean"
       },
@@ -3970,6 +3995,16 @@
       },
       {
         "name": "mute",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "stt_url",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "stt_model",
         "required": false,
         "type": "string"
       },
@@ -4040,19 +4075,18 @@
         "name": "voice",
         "required": false,
         "type": "string"
+      },
+      {
+        "name": "wait",
+        "required": false,
+        "type": "boolean"
       }
     ]
   },
   {
     "name": "voice_voices",
     "mutates": false,
-    "fields": [
-      {
-        "name": "engine",
-        "required": false,
-        "type": "string"
-      }
-    ]
+    "fields": null
   },
   {
     "name": "widget_pin",

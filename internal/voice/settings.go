@@ -49,10 +49,16 @@ const DefaultKokoroURL = "http://127.0.0.1:8880"
 // Settings are the voice settings, stored as one JSON object.
 type Settings struct {
 	Enabled bool `json:"enabled" jsonschema:"voice at all; off by default"`
+	// Voice is the chosen voice by its friendly id: aria, bella, nova, theo, adam, george or mac.
+	Voice string `json:"voice" jsonschema:"the voice: aria, bella, nova, theo, adam, george, or mac (the Mac's own voice)"`
+	// Seen is true once the first-use popover was answered.
+	Seen bool `json:"seen,omitempty"`
 	// Engines is the order engines are tried in; one left out is not used. say is the fallback
 	// that always works.
 	Engines   []string          `json:"engines" jsonschema:"engines in the order they are tried: kokoro, say"`
-	KokoroURL string            `json:"kokoro_url" jsonschema:"the Kokoro server on this Mac, such as http://127.0.0.1:8880; only loopback addresses"`
+	// KokoroURL is an advanced override: a Kokoro server on this Mac to use instead of Hadron's own
+	// voice. Empty (the default) means Hadron's own.
+	KokoroURL string            `json:"kokoro_url,omitempty" jsonschema:"advanced: a Kokoro server on this Mac to use instead of Hadron's own voice; empty uses Hadron's own"`
 	Voices    map[string]string `json:"voices" jsonschema:"the voice for each engine, such as {\"kokoro\": \"af_heart\", \"say\": \"Samantha\"}; missing means the engine's default"`
 	Speed     float64           `json:"speed" jsonschema:"speaking rate, 0.5 to 2; 1 is normal"`
 	Volume    float64           `json:"volume" jsonschema:"0 to 1"`
@@ -62,6 +68,10 @@ type Settings struct {
 	// MutedUntil silences voice until then; the zero time is not muted.
 	MutedUntil time.Time                    `json:"muted_until,omitzero" jsonschema:"silent until this time; empty is not muted"`
 	Workspaces map[string]WorkspaceSettings `json:"workspaces" jsonschema:"per-workspace overrides, by workspace id"`
+	// SttURL, when set, is a transcription server on this Mac tried before Hadron's own worker.
+	SttURL string `json:"stt_url,omitempty" jsonschema:"an OpenAI-compatible transcription endpoint on this Mac, such as http://127.0.0.1:2022/v1/audio/transcriptions; tried before Hadron's own speech model"`
+	// SttModel, when set, is a whisper.cpp ggml model file used instead of the downloaded one.
+	SttModel string `json:"stt_model,omitempty" jsonschema:"a whisper.cpp ggml model file to use instead of downloading one, as an absolute path"`
 }
 
 // QuietHours is a daily window, in local time, when Hadron speaks only when asked to.
@@ -74,6 +84,8 @@ type QuietHours struct {
 // WorkspaceSettings override the global settings for one workspace.
 type WorkspaceSettings struct {
 	Voice     string            `json:"voice" jsonschema:"inherit, on or off"`
+	// Speaker is a voice id for this workspace, so it sounds different; empty is the global one.
+	Speaker string `json:"speaker,omitempty" jsonschema:"a voice id for this workspace (aria, theo...); empty uses the global voice"`
 	ReplyMode string            `json:"reply_mode,omitempty" jsonschema:"empty inherits; else always, unfocused or on_press"`
 	Voices    map[string]string `json:"voices,omitempty" jsonschema:"per-engine voice for this workspace, so it sounds different"`
 }
@@ -85,7 +97,7 @@ func Defaults() Settings {
 	for _, e := range Events {
 		ev[e] = true
 	}
-	return Settings{Engines: slices.Clone(EngineNames), KokoroURL: DefaultKokoroURL, Voices: map[string]string{},
+	return Settings{Engines: slices.Clone(EngineNames), Voice: DefaultVoice, Voices: map[string]string{},
 		Speed: 1, Volume: 0.8, Events: ev, ReplyMode: ReplyAlways,
 		Quiet: QuietHours{From: "22:00", To: "08:00"}, Workspaces: map[string]WorkspaceSettings{}}
 }
@@ -96,8 +108,8 @@ func (s Settings) Normalize() Settings {
 	if s.Engines == nil {
 		s.Engines = d.Engines
 	}
-	if s.KokoroURL == "" {
-		s.KokoroURL = d.KokoroURL
+	if s.Voice == "" {
+		s.Voice = DefaultVoice
 	}
 	if s.Voices == nil {
 		s.Voices = map[string]string{}
@@ -147,8 +159,21 @@ func (s Settings) Validate() error {
 		}
 		seen[e] = true
 	}
-	if _, err := LoopbackURL(s.KokoroURL); err != nil {
-		return fmt.Errorf("kokoro_url: %w", err)
+	if s.KokoroURL != "" {
+		if _, err := LoopbackURL(s.KokoroURL); err != nil {
+			return fmt.Errorf("kokoro_url: %w", err)
+		}
+	}
+	if s.Voice != "" && VoiceByID(s.Voice).ID != s.Voice {
+		return fmt.Errorf("voice %q must be one of %s", s.Voice, strings.Join(VoiceIDs(), ", "))
+	}
+	if s.SttURL != "" {
+		if _, err := LoopbackURL(s.SttURL); err != nil {
+			return fmt.Errorf("stt_url: %w", err)
+		}
+	}
+	if s.SttModel != "" && !strings.HasPrefix(s.SttModel, "/") {
+		return fmt.Errorf("stt_model %q must be an absolute path", s.SttModel)
 	}
 	for k := range s.Events {
 		if !slices.Contains(Events, k) {
@@ -252,16 +277,34 @@ func (s Settings) Decide(ev Event, now time.Time) (bool, string) {
 	return true, ""
 }
 
-// VoicesFor are the per-engine voices for a workspace: its overrides over the global ones.
-func (s Settings) VoicesFor(workspaceID string) map[string]string {
-	out := map[string]string{}
-	for k, v := range s.Voices {
-		out[k] = v
+// VoiceFor is the voice a workspace speaks with.
+func (s Settings) VoiceFor(workspaceID string) Voice {
+	if id := s.Workspaces[workspaceID].Speaker; id != "" {
+		return VoiceByID(id)
 	}
-	for k, v := range s.Workspaces[workspaceID].Voices {
-		if v != "" {
-			out[k] = v
-		}
+	return VoiceByID(s.Voice)
+}
+
+// VoiceIDs lists the voice ids.
+func VoiceIDs() []string {
+	var out []string
+	for _, v := range Voices {
+		out = append(out, v.ID)
+	}
+	return out
+}
+
+// VoicesFor are the per-engine voices for a workspace: the chosen friendly voice, then any
+// advanced per-engine overrides.
+func (s Settings) VoicesFor(workspaceID string) map[string]string {
+	out := map[string]string{"kokoro": s.VoiceFor(workspaceID).ID}
+	// The advanced say override is the only per-engine voice kept: the friendly voice decides
+	// Kokoro's speaker.
+	if v := s.Voices["say"]; v != "" {
+		out["say"] = v
+	}
+	if v := s.Workspaces[workspaceID].Voices["say"]; v != "" {
+		out["say"] = v
 	}
 	return out
 }

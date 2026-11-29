@@ -51,6 +51,9 @@ const P = {
   speaker: "M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12",
   mute: "M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6",
   wave: "M3 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0",
+  chev: "M7 10l5 5 5-5",
+  waveform: "M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
 } as const;
 
 export type IconName = keyof typeof P;

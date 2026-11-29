@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { TalkButton } from "./Voice";
 import { useGlassOverlay } from "../state/useGlassOverlay";
 import { onUIRequest, whenReady } from "../commands";
 import { withChord } from "../keys";
@@ -119,6 +120,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
             <button className="btn sm" aria-label="Resume the Claude conversation" title={`claude --resume ${claudeId.slice(0, 8)}`} onClick={() => void actions.run(() => api.session_start({ card: c.id }))}>Resume</button>
           ) : null}
           <div className="spacer" />
+          <TalkButton workspaceId={c.workspace_id} cardId={c.id} label={c.nick} />
           <div style={{ position: "relative" }}>
             <button ref={menuBtn} className="ibtn" style={{ width: 26, height: 26 }} onClick={() => setMenu(!menu)} aria-label="Card actions" aria-expanded={menu} title={withChord("Card actions", "card.edit")}><Icon name="dots" size={14} /></button>
             {menu ? (

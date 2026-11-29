@@ -420,3 +420,20 @@ func TestWAVDuration(t *testing.T) {
 }
 
 func jsonDecode(r *http.Request, v any) error { return json.NewDecoder(r.Body).Decode(v) }
+
+// Regression: with nothing playing, SpeakNow used to start its own item and then stop it, so the
+// Test button and every speak button were silent.
+func TestSpeakNowWhenIdlePlays(t *testing.T) {
+	for range 20 {
+		p := newPlayer(false)
+		s, stop := start(t, Config{Engines: []Engine{&fakeEngine{name: "say"}}, Player: p})
+		if _, err := s.SpeakNow(Item{Text: "Hadron's voice works."}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "spoken", func() bool { return len(s.History(0)) == 1 })
+		if h := s.History(0)[0]; h.Outcome != "spoken" {
+			t.Fatalf("SpeakNow while idle: %+v", h)
+		}
+		stop()
+	}
+}

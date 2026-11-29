@@ -235,10 +235,12 @@ func registerChat(r *Registry) {
 			if err != nil {
 				return msg, err
 			}
-			if (in.Kind == "done" || in.Kind == "blocked") && c.Actor.Kind != KindYou {
+			if c.Actor.Kind != KindYou {
 				deps, card, kind := c.Deps, card, in.Kind
 				c.AfterCommit(func() {
-					notifyReport(deps, card, kind, text)
+					if kind == "done" || kind == "blocked" {
+						notifyReport(deps, card, kind, text)
+					}
 					speakReport(deps, card, kind, text)
 				})
 			}

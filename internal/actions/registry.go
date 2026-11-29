@@ -113,6 +113,15 @@ type Deps struct {
 	// finished cards into one line; it may be nil too.
 	Voice     *voice.Service
 	VoiceDone *voice.Batch
+	// VoiceModels installs the dictation model; STTWorkerPID is the speech worker's pid, or 0.
+	// Either may be nil, as in tests.
+	VoiceModels  *voice.Models
+	STTWorkerPID func() int
+	// VoiceKokoro is Hadron's own Kokoro voice; nil in tests.
+	VoiceKokoro *voice.KokoroWorker
+	// VoiceTalk is the hands-free conversation; while it is on, replies on its chat are spoken
+	// at once and everything else is held for a summary. Nil in tests.
+	VoiceTalk *voice.Conversation
 }
 
 // Spec describes an action.

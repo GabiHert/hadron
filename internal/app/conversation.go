@@ -1,0 +1,90 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"time"
+
+	"github.com/GabiHert/hadron/internal/actions"
+	"github.com/GabiHert/hadron/internal/domain"
+	"github.com/GabiHert/hadron/internal/store"
+	"github.com/GabiHert/hadron/internal/voice"
+)
+
+// eventConversation carries the conversation's state to the orb.
+const eventConversation = "voice:conversation"
+
+func newConversation(a *App, st *store.Store) *voice.Conversation {
+	return &voice.Conversation{
+		Open: func(ctx context.Context) (voice.Duplex, error) {
+			// A check without anyone's microphone: a recorded line stands in for the user.
+			if f := os.Getenv("HADRON_VOICE_MIC_FILE"); f != "" {
+				return voice.NewFileDuplex(ctx, f)
+			}
+			return voice.HelperDuplex{Bin: helperPath("hadron-mic")}.Start(ctx)
+		},
+		Speech:  a.voice,
+		Router:  a.router,
+		OnLevel: func(l float64) { a.emit(actions.EventVoiceLevel, l) },
+		Transcribers: func() []voice.Transcriber {
+			return a.dict.dict.Transcribers()
+		},
+		// The speech model loads while the user starts talking; the first time, it downloads.
+		Prepare: func() {
+			s := actions.VoiceSettings(st)
+			a.dict.configure(s)
+			if s.SttModel == "" && !a.dict.models.Installed() {
+				a.dict.models.Install()
+			}
+			go a.dict.worker.Warm()
+		},
+		Send: func(b voice.Binding, text string) error {
+			channel := "planner"
+			if b.CardID != "" {
+				channel = "card:" + b.CardID
+			}
+			args, _ := json.Marshal(actions.ChatSendIn{WorkspaceID: b.WorkspaceID, Channel: channel, Text: text})
+			out, err := a.Invoke("chat_send", string(args))
+			if err != nil {
+				return err
+			}
+			var m domain.Message
+			if json.Unmarshal([]byte(out), &m) == nil && !m.Delivered {
+				if m.Reason == "planner_not_running" {
+					return errors.New("The planner isn't running. Start it, then talk again.")
+				}
+				return errors.New("The planner didn't get that.")
+			}
+			return nil
+		},
+		Say: func(text string) {
+			s := actions.VoiceSettings(st)
+			_, _, _ = a.voice.Enqueue(voice.Item{Text: text, Priority: voice.High, Source: "speak", Options: voice.SpeakOptions{Voices: s.VoicesFor(""), Speed: s.Speed}})
+		},
+		OnState:  func(cs voice.ConversationState) { a.emit(eventConversation, cs) },
+		Idle:     5 * time.Minute,
+		Language: "en",
+	}
+}
+
+// ConversationStart starts a hands-free conversation with the planner (cardID empty) or about a
+// card. Only the window calls it, from the conversation button; it is not an action, so no agent
+// can open the microphone.
+func (a *App) ConversationStart(workspaceID, cardID, label string) error {
+	if workspaceID == "" {
+		return errors.New("no workspace is open")
+	}
+	return a.talk.Start(voice.Binding{WorkspaceID: workspaceID, CardID: cardID, Label: label})
+}
+
+// ConversationStop ends the conversation.
+func (a *App) ConversationStop() {
+	a.talk.Stop("")
+}
+
+// ConversationState is the conversation's state now, for a window that just loaded.
+func (a *App) ConversationState() voice.ConversationState {
+	return a.talk.State()
+}

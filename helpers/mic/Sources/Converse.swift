@@ -1,0 +1,125 @@
+// Conversation mode: the microphone and Hadron's speech through one voice-processing unit, so
+// Apple's echo canceller hears what Hadron says and removes it from the microphone. That is what
+// lets the user talk over Hadron (barge-in) without Hadron hearing itself.
+//
+//   hadron-mic converse
+//
+// stdout: the microphone as 16 kHz mono s16le, as in record mode.
+// stdin:  frames of op (1 byte) · id (u32 LE) · length (u32 LE) · payload.
+//         'P' plays the payload, 24 kHz mono s16le; 'S' stops what plays; 'Q' quits.
+// stderr: lines starting with "@" are events ("@ready", "@done <id>"); anything else is a log.
+import AVFoundation
+import Foundation
+
+final class Duplex {
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
+    let resampler = Resampler()
+    let out = FileHandle.standardOutput
+    let lock = NSLock()
+
+    func event(_ s: String) {
+        lock.lock()
+        FileHandle.standardError.write(Data("@\(s)\n".utf8))
+        lock.unlock()
+    }
+
+    func start() {
+        let input = engine.inputNode
+        do {
+            try input.setVoiceProcessingEnabled(true)
+        } catch {
+            FileHandle.standardError.write(Data("hadron-mic: no echo cancellation: \(error.localizedDescription)\n".utf8))
+        }
+        // Voice processing ducks other apps' audio by default; keep that to the minimum.
+        input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+        let format = input.outputFormat(forBus: 0)
+        if format.sampleRate == 0 || format.channelCount == 0 { fail("no microphone is available", 4) }
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            let samples = self.resampler.convert(buffer)
+            if samples.isEmpty { return }
+            samples.withUnsafeBufferPointer { p in self.out.write(Data(buffer: p)) }
+        }
+        engine.prepare()
+        do { try engine.start() } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
+        player.play()
+        event("ready")
+    }
+
+    func play(_ id: UInt32, _ pcm: Data) {
+        let n = pcm.count / 2
+        guard n > 0, let buf = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(n)) else {
+            event("done \(id)")
+            return
+        }
+        buf.frameLength = AVAudioFrameCount(n)
+        let dst = buf.floatChannelData![0]
+        pcm.withUnsafeBytes { raw in
+            let src = raw.bindMemory(to: Int16.self)
+            for i in 0..<n { dst[i] = Float(Int16(littleEndian: src[i])) / 32768 }
+        }
+        if !player.isPlaying { player.play() }
+        player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { _ in self.event("done \(id)") }
+    }
+
+    /// Stops within one buffer; the stopped buffer's completion still reports done.
+    func stopPlayback() {
+        player.stop()
+        player.play()
+    }
+
+    func quit() -> Never {
+        player.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        exit(0)
+    }
+}
+
+func readExact(_ h: FileHandle, _ n: Int) -> Data? {
+    var d = Data()
+    while d.count < n {
+        let chunk = h.readData(ofLength: n - d.count)
+        if chunk.isEmpty { return nil }
+        d.append(chunk)
+    }
+    return d
+}
+
+func u32(_ d: Data, _ at: Int) -> UInt32 {
+    return d.subdata(in: at..<at + 4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian
+}
+
+func runConverse() -> Never {
+    guard allowed() else { fail("microphone permission is denied", 2) }
+    let duplex = Duplex()
+    duplex.start()
+    signal(SIGTERM, SIG_IGN)
+    let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    term.setEventHandler { duplex.quit() }
+    term.resume()
+    DispatchQueue.global().async {
+        let input = FileHandle.standardInput
+        while true {
+            guard let head = readExact(input, 9) else { DispatchQueue.main.async { duplex.quit() }; return }
+            let op = head[head.startIndex]
+            let id = u32(head, head.startIndex + 1)
+            let n = Int(u32(head, head.startIndex + 5))
+            var payload = Data()
+            if n > 0 {
+                guard let p = readExact(input, n) else { DispatchQueue.main.async { duplex.quit() }; return }
+                payload = p
+            }
+            switch op {
+            case UInt8(ascii: "P"): DispatchQueue.main.async { duplex.play(id, payload) }
+            case UInt8(ascii: "S"): DispatchQueue.main.async { duplex.stopPlayback() }
+            case UInt8(ascii: "Q"): DispatchQueue.main.async { duplex.quit() }
+            default: break
+            }
+        }
+    }
+    dispatchMain()
+}

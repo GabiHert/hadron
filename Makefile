@@ -1,6 +1,6 @@
 # Build steps adapted from Deputy's Makefile (itself from Notted and github.com/brienze1/quant, MIT); see NOTICE.md.
 export PATH := $(HOME)/.gvm/pkgsets/go1.26.5/global/bin:$(HOME)/.gvm/gos/go1.26.5/bin:$(HOME)/.nvm/versions/node/v24.16.0/bin:$(PATH)
-.PHONY: dev build release test test-go test-fe voice-smoke
+.PHONY: dev build release test test-go test-fe voice-smoke stt mic tts
 APP := build/bin/Hadron.app
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
@@ -8,9 +8,10 @@ dev:
 	wails dev
 
 # VERSION is baked into the binary: make build VERSION=v0.0.1-test
-build:
+build: stt tts mic
 	MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS=-mmacosx-version-min=14.0 CGO_LDFLAGS=-mmacosx-version-min=14.0 wails build -platform darwin/arm64 -ldflags "-X github.com/GabiHert/hadron/internal/run.Version=$(VERSION)"
 	touch frontend/dist/.gitkeep
+	bash scripts/bundle-voice.sh $(APP)
 	bash scripts/sign-bundle.sh $(APP)
 	bash scripts/check-bundle.sh $(APP)
 
@@ -35,3 +36,17 @@ test: test-go test-fe
 KOKORO_URL ?= http://127.0.0.1:8880
 voice-smoke:
 	HADRON_HOME=$$(mktemp -d) HADRON_VOICE_SMOKE=1 HADRON_VOICE_KOKORO=$(KOKORO_URL) go test -count=1 -run Smoke -v ./internal/voice
+
+# make stt builds whisper.cpp (once per pinned version, with few parallel jobs) and the speech
+# worker with it. make mic builds the microphone helper. Both go into the bundle with make build.
+stt:
+	bash scripts/build-whisper.sh
+	MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS=-mmacosx-version-min=14.0 CGO_LDFLAGS=-mmacosx-version-min=14.0 go build -tags whisper -o build/helpers/hadron-stt ./cmd/hadron-stt
+
+mic:
+	bash helpers/mic/build.sh
+
+# make tts builds Hadron's own Kokoro voice worker on sherpa-onnx (its dylibs come from the Go
+# module cache and are copied into the bundle by scripts/bundle-voice.sh).
+tts:
+	MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS=-mmacosx-version-min=14.0 CGO_LDFLAGS=-mmacosx-version-min=14.0 go build -tags sherpa -o build/helpers/hadron-tts ./cmd/hadron-tts

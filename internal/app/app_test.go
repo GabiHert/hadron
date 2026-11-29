@@ -47,7 +47,11 @@ func newTestApp(t *testing.T) *App {
 
 // ptyBridge lists the other methods Wails may bind (spec section 3): the terminal bridge, and the
 // folder picker, which only returns a path for an action to use.
-var ptyBridge = map[string]bool{"PtyAttach": true, "PtyDetach": true, "PtyWrite": true, "PtyResize": true, "ChooseFolder": true}
+// The microphone bindings are window-only on purpose: as actions they would be MCP tools, and an
+// agent could open the microphone.
+var ptyBridge = map[string]bool{"PtyAttach": true, "PtyDetach": true, "PtyWrite": true, "PtyResize": true, "ChooseFolder": true,
+	"DictationStart": true, "DictationStop": true, "DictationCancel": true,
+	"ConversationStart": true, "ConversationStop": true, "ConversationState": true}
 
 func TestOnlyInvokeAndThePTYBridgeAreBound(t *testing.T) {
 	var bound []string
