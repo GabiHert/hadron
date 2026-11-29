@@ -20,6 +20,9 @@ for its "What's new" window.
 - Choose the microphone and the speaker Hadron uses, in Settings → General → Voice or under Devices in the speaker's menu. Both start on System default, the list updates as you plug devices in or out, and when the one you chose isn't connected Hadron uses the system default until it's back.
 - Dictation: hold the mic button in any chat, or hold ⌥Space while typing, and what you say goes into the message for you to send. It runs on this Mac and gets ready by itself the first time. Hadron stops talking while you dictate and listens only while you hold.
 
+### Fixed
+- Hadron stops asking again and again for access to your Documents folder and microphone. After this update it asks one last time, then keeps your answer across updates.
+
 ## [0.2.47] - 2026-11-28
 
 ### Fixed
