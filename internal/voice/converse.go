@@ -74,6 +74,58 @@ type Conversation struct {
 	heldOn bool
 	turns  int
 	helper Assistant
+	// spoken is the voice session's log: it outlives one conversation, so a switch from the
+	// planner to a card (or back) keeps what was said.
+	spoken []SpokenTurn
+}
+
+// SpokenTurn is one turn of the voice session: what the user said, the chat it was for, and
+// the helper's answer when it gave one.
+type SpokenTurn struct {
+	At     time.Time
+	To     Binding
+	Said   string
+	Answer string
+}
+
+// The spoken log keeps this many turns, for this long after the last one, in one workspace.
+const (
+	spokenMax  = 12
+	spokenKeep = 15 * time.Minute
+)
+
+// switchNoteFor is how long "Now talking to …" shows after a switch.
+const switchNoteFor = 4 * time.Second
+
+// Spoken is the voice session's recent turns, oldest first: empty once it has been quiet for
+// spokenKeep.
+func (c *Conversation) Spoken() []SpokenTurn {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n := len(c.spoken); n == 0 || c.now().Sub(c.spoken[n-1].At) > spokenKeep {
+		return nil
+	}
+	return append([]SpokenTurn(nil), c.spoken...)
+}
+
+// noteTurnLocked adds a turn to the spoken log.
+func (c *Conversation) noteTurnLocked(b Binding, said string) {
+	c.spoken = append(c.spoken, SpokenTurn{At: c.now(), To: b, Said: said})
+	if len(c.spoken) > spokenMax {
+		c.spoken = append([]SpokenTurn(nil), c.spoken[len(c.spoken)-spokenMax:]...)
+	}
+}
+
+// noteAnswer records the helper's answer on the newest turn with those words.
+func (c *Conversation) noteAnswer(said, answer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := len(c.spoken) - 1; i >= 0; i-- {
+		if c.spoken[i].Said == said {
+			c.spoken[i].Answer = answer
+			return
+		}
+	}
 }
 
 // defaultHelperTimeout is how long a turn waits for the helper's decision.
@@ -390,17 +442,40 @@ func (c *Conversation) set(f func(*ConversationState)) {
 	}
 }
 
-// Start opens a conversation on b. One already on is ended first.
+// Start opens a conversation on b. One already on is ended first; the orb then says
+// "Now talking to …" for a moment, and the spoken log carries over within the workspace.
 func (c *Conversation) Start(b Binding) error {
+	prev, wasOn := c.Active()
 	c.Stop("")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	note := ""
+	if wasOn && prev != b {
+		note = "Now talking to " + b.Label
+	}
 	c.mu.Lock()
 	c.cancel, c.done = cancel, done
 	c.held, c.waiting, c.last = nil, false, c.now()
-	c.st = ConversationState{State: "starting", Binding: &b}
+	c.st = ConversationState{State: "starting", Binding: &b, Note: note}
+	if n := len(c.spoken); n > 0 && (c.spoken[n-1].To.WorkspaceID != b.WorkspaceID || c.now().Sub(c.spoken[n-1].At) > spokenKeep) {
+		c.spoken = nil
+	}
 	c.mu.Unlock()
 	c.set(func(*ConversationState) {})
+	if note != "" {
+		time.AfterFunc(switchNoteFor, func() {
+			c.mu.Lock()
+			still := c.st.Note == note
+			c.mu.Unlock()
+			if still {
+				c.set(func(s *ConversationState) {
+					if s.Note == note {
+						s.Note = ""
+					}
+				})
+			}
+		})
+	}
 	if c.Speech != nil {
 		c.Speech.Stop(true)
 	}
@@ -869,6 +944,7 @@ func (c *Conversation) handle(ctx context.Context, text string, err error, misse
 	helper := c.helper
 	c.waiting, c.last, c.sentAt, c.heldOn = true, c.now(), c.now(), false
 	c.turns++
+	c.noteTurnLocked(b, text)
 	c.mu.Unlock()
 	if helper == nil || NeedsPlanner(text) {
 		if !c.forward(b, text) {
@@ -912,6 +988,7 @@ func (c *Conversation) ask(ctx context.Context, helper Assistant, b Binding, tex
 		c.mu.Lock()
 		c.waiting, c.last = false, c.now()
 		c.mu.Unlock()
+		c.noteAnswer(text, r.Text)
 		if c.Say != nil {
 			c.Say(r.Text)
 		}

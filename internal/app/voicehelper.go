@@ -70,7 +70,7 @@ func (a *App) voiceHelper(b voice.Binding) voice.Assistant {
 		Env: a.sess.Env(),
 		Log: func(msg string, kv ...any) { a.log.Info(msg, kv...) },
 	}
-	return &boardHelper{inner: inner, st: a.st, b: b, cleanup: func() {
+	return &boardHelper{inner: inner, st: a.st, b: b, spoken: a.talk.Spoken, cleanup: func() {
 		remove()
 		_ = os.Remove(cfgPath)
 	}}
@@ -82,13 +82,18 @@ type boardHelper struct {
 	inner   *voice.ClaudeAssistant
 	st      *store.Store
 	b       voice.Binding
+	spoken  func() []voice.SpokenTurn
 	cleanup func()
 }
 
 func (h *boardHelper) Start() error { return h.inner.Start() }
 
 func (h *boardHelper) Ask(ctx context.Context, said string) (voice.AssistantReply, error) {
-	return h.inner.Ask(ctx, helperTurn(h.st, h.b, said))
+	var spoken []voice.SpokenTurn
+	if h.spoken != nil {
+		spoken = h.spoken()
+	}
+	return h.inner.Ask(ctx, helperTurn(h.st, h.b, said, spoken))
 }
 
 func (h *boardHelper) Close() {
@@ -96,28 +101,85 @@ func (h *boardHelper) Close() {
 	h.cleanup()
 }
 
-// helperTurn is one turn for the voice helper: the board summary, the last few lines of the
-// bound chat, and the user's words.
-func helperTurn(st *store.Store, b voice.Binding, said string) string {
+// helperTurn is one turn for the voice helper: the board summary, the chat this conversation
+// is on (for a card, the card itself), the last few lines of that chat, what was said earlier in
+// this voice session (also on other chats), and the user's words.
+func helperTurn(st *store.Store, b voice.Binding, said string, spoken []voice.SpokenTurn) string {
 	var sb strings.Builder
 	ws, _ := st.Workspaces.Get(b.WorkspaceID)
 	fmt.Fprintf(&sb, "Board now (workspace %s):\n%s\n", ws.Name, BoardSummary(st, b.WorkspaceID))
 	channel := "planner"
 	if b.CardID != "" {
 		channel = "card:" + b.CardID
-		fmt.Fprintf(&sb, "This conversation is about the card %s.\n", b.Label)
+		fmt.Fprintf(&sb, "This conversation is on the card %s's session: forwarded turns go to it.\n", b.Label)
+		if c, err := st.Cards.Get(b.CardID); err == nil {
+			fmt.Fprintf(&sb, "The card: %s (card_id %s)", c.Nick, c.ID)
+			if c.Title != "" {
+				fmt.Fprintf(&sb, ", %q", clip(c.Title, 160))
+			}
+			if col, err := st.Columns.Get(c.ColumnID); err == nil {
+				fmt.Fprintf(&sb, ", in %s", col.Name)
+			}
+			if c.Stage != "" {
+				fmt.Fprintf(&sb, ", stage %s", c.Stage)
+			}
+			sb.WriteString(".\n")
+		}
+	} else {
+		sb.WriteString("This conversation is on the planner's chat: forwarded turns go to the planner.\n")
 	}
 	if msgs, err := st.Messages.ListNewest(b.WorkspaceID, channel, "", 6); err == nil && len(msgs) > 0 {
 		sb.WriteString("\nRecently said on this chat:\n")
-		for _, m := range msgs {
-			if m.Kind == "widget" {
-				continue
-			}
-			fmt.Fprintf(&sb, "- %s: %s\n", m.Author, clip(m.Text, 300))
-		}
+		writeLines(&sb, msgs)
 	}
+	writeSpoken(&sb, st, b, said, spoken)
 	fmt.Fprintf(&sb, "\nThe user said: %s", said)
 	return sb.String()
+}
+
+// writeSpoken adds the voice session's earlier turns, and for each other chat they went to its
+// newest lines, so "as I said before" still works after a switch.
+func writeSpoken(sb *strings.Builder, st *store.Store, b voice.Binding, said string, spoken []voice.SpokenTurn) {
+	// The newest entry is this turn, noted before the helper is asked.
+	if n := len(spoken); n > 0 && spoken[n-1].Said == said && spoken[n-1].Answer == "" {
+		spoken = spoken[:n-1]
+	}
+	if len(spoken) == 0 {
+		return
+	}
+	sb.WriteString("\nEarlier in this voice session:\n")
+	var others []voice.Binding
+	seen := map[voice.Binding]bool{b: true}
+	for _, t := range spoken {
+		fmt.Fprintf(sb, "- to %s, the user said: %s", t.To.Label, clip(t.Said, 300))
+		if t.Answer != "" {
+			fmt.Fprintf(sb, " (you answered: %s)", clip(t.Answer, 200))
+		}
+		sb.WriteString("\n")
+		if !seen[t.To] {
+			seen[t.To] = true
+			others = append(others, t.To)
+		}
+	}
+	for _, o := range others {
+		channel := "planner"
+		if o.CardID != "" {
+			channel = "card:" + o.CardID
+		}
+		if msgs, err := st.Messages.ListNewest(o.WorkspaceID, channel, "", 2); err == nil && len(msgs) > 0 {
+			fmt.Fprintf(sb, "Last said on %s's chat:\n", o.Label)
+			writeLines(sb, msgs)
+		}
+	}
+}
+
+func writeLines(sb *strings.Builder, msgs []domain.Message) {
+	for _, m := range msgs {
+		if m.Kind == "widget" {
+			continue
+		}
+		fmt.Fprintf(sb, "- %s: %s\n", m.Author, clip(m.Text, 300))
+	}
 }
 
 // BoardSummary is the board in a few lines: open questions and gates first, then each column's

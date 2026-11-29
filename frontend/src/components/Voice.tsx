@@ -461,7 +461,7 @@ export function TalkButton({ workspaceId, cardId = "", label }: { workspaceId: s
   const t = useConversation();
   const [busy, setBusy] = useState(false);
   const on = t.state !== "off" && (t.binding?.workspace_id ?? "") === workspaceId && (t.binding?.card_id ?? "") === cardId;
-  const name = on ? "End the conversation" : cardId ? `Talk about ${label}` : "Talk to the planner";
+  const name = on ? "End the conversation" : cardId ? `Talk to ${label}` : "Talk to the planner";
   const click = async () => {
     if (on) {
       void api.conversationStop();
@@ -549,7 +549,9 @@ export function ConversationOrb() {
     return err ? createPortal(<div className="orbwrap" role="alert"><div className="orbnote bad">{err}</div></div>, document.body) : null;
   }
   const level = t.state === "speaking" ? speechLevel : t.state === "hearing" || t.state === "listening" || t.state === "ending" ? t.level : 0;
-  const who = t.binding?.card_id ? `Talking about ${t.binding.label}` : "Talking to the planner";
+  // Who it talks to shows in every state: the planner, or the card's session by its name.
+  const target = t.binding?.card_id ? t.binding.label : "Planner";
+  const who = t.binding?.card_id ? `Talking to ${t.binding.label}` : "Talking to the planner";
   return createPortal(
     <div className="orbwrap" role="status" aria-live="polite">
       <button className={`orb ${t.state}`} style={{ ["--lv" as string]: String(Math.min(1, level)), ["--grace" as string]: String(t.grace ?? 0) }} aria-label="End the conversation" title="End the conversation (Esc)" onClick={() => void api.conversationStop()}>
@@ -557,7 +559,10 @@ export function ConversationOrb() {
         <span className="orbcore" />
       </button>
       <div className="orbtext">
-        <strong>{TALK_LABEL[t.state]}</strong>
+        <strong>
+          <span>{TALK_LABEL[t.state]}</span>
+          <span className="orbto" title={who}>{target}</span>
+        </strong>
         <span>{t.note || (t.state === "ending" ? "Keep talking to add more" : t.state === "listening" && !t.heard ? "Say something, then pause" : who)}</span>
         {t.heard && (t.state === "thinking" || t.state === "transcribing") ? <q>{t.heard}</q> : null}
       </div>
