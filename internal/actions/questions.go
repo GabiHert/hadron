@@ -873,7 +873,7 @@ func deliverAnswer(c *Call, card domain.Card, q domain.Question, labels []string
 	case ViaPlannerRelay:
 		by = "relayed by the planner"
 	}
-	line := chat.SessionAnswerLine(q.Seq, labels, notes, by)
+	line := c.Deps.Sessions.WithCardFooter(card.WorkspaceID, chat.SessionAnswerLine(q.Seq, labels, notes, by))
 	t, err := target(c, card.WorkspaceID, &card)
 	if err == nil && t.Asleep {
 		// The asking session went to sleep: it is woken, then gets the answer.

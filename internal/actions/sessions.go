@@ -607,7 +607,21 @@ func liveTarget(c *Call, workspaceID string, card *domain.Card) (sessions.Target
 	return t, who, nil
 }
 
+// withFooter adds the reply footer to a message typed into a card's session or the planner, so
+// where to answer survives a compaction. Text sent without Enter (a draft, a key sequence) and
+// slash commands go as they are.
+func withFooter(c *Call, workspaceID string, card *domain.Card, text string, enter *bool) string {
+	if c.Deps.Sessions == nil || (enter != nil && !*enter) {
+		return text
+	}
+	if card != nil {
+		return c.Deps.Sessions.WithCardFooter(workspaceID, text)
+	}
+	return c.Deps.Sessions.WithPlannerFooter(workspaceID, text)
+}
+
 func sendTo(c *Call, workspaceID string, card *domain.Card, text string, enter *bool) (SessionStatus, error) {
+	text = withFooter(c, workspaceID, card, text, enter)
 	t, _, err := liveTarget(c, workspaceID, card)
 	if err != nil {
 		return SessionStatus{}, err
@@ -622,6 +636,7 @@ func sendTo(c *Call, workspaceID string, card *domain.Card, text string, enter *
 // box first, so the text is not typed before Claude reads it and lost. It holds no transaction
 // while it waits (session_send and planner_send are NoTx).
 func sendWhenReady(ctx context.Context, c *Call, workspaceID string, card *domain.Card, text string, enter *bool) (SessionStatus, error) {
+	text = withFooter(c, workspaceID, card, text, enter)
 	if card != nil {
 		// A sleeping session is woken first: its conversation is resumed and the text goes in once
 		// Claude's prompt shows, exactly once.
@@ -629,7 +644,7 @@ func sendWhenReady(ctx context.Context, c *Call, workspaceID string, card *domai
 		if t, err := target(c, workspaceID, card); err == nil && t.Live == nil && t.Row.ID != "" {
 			woke, err := c.Deps.Sessions.Wake(ctx, workspaceID, card.ID)
 			if errors.Is(err, sessions.ErrNotAsleep) {
-				return sendTo(c, workspaceID, card, text, enter) // says why it is not running
+				return sendTo(c, workspaceID, card, text, enter) // says why it is not running (a footer is not doubled)
 			}
 			if err != nil {
 				return SessionStatus{}, fmt.Errorf("nothing was typed into card %q: %v", card.Nick, err)

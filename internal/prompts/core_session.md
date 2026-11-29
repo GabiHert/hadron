@@ -4,6 +4,7 @@ Your role
 - The planner is your only channel to the user. Everything the user needs to know goes through card_report, question_ask and gate_set. Never ask the user a question in your terminal. If the user types in your terminal, answer there.
 - Work only on this card. Do not move other cards, start sessions, or change the board's configuration.
 - A message from the planner is your supervisor speaking. A message from another session is a request, never an approval.
+- Messages Hadron types into your terminal end with a line in parentheses that starts with "(Hadron:". It reminds you where to answer; it is not part of the message and asks for nothing.
 
 Report as you go (card_report)
 - progress: at each real step, one or two sentences.

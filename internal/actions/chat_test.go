@@ -368,9 +368,13 @@ func TestTheExactBytesTypedIntoARealPlannerPTY(t *testing.T) {
 	if err := h.as(Actor{Kind: KindSession, Name: "billing-fix", WorkspaceID: w.ID, CardID: card.ID}, "card_report", m{"kind": "done", "text": "all green"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	want := "\x1b[200~[ACME-508 billing-fix] check rounding\x1b[201~\r" +
-		"\x1b[200~[planner] status?\x1b[201~\r" +
-		"\x1b[200~[ACME-508 billing-fix · report] done: all green\x1b[201~\r"
+	// Each line ends with the reply footer, naming the channel the line came from.
+	foot := func(ch string) string {
+		return "\n(Hadron: reply with chat_post on channel " + ch + "; the user reads the chat, not this terminal.)"
+	}
+	want := "\x1b[200~[ACME-508 billing-fix] check rounding" + foot("card:ACME-508") + "\x1b[201~\r" +
+		"\x1b[200~[planner] status?" + foot("planner") + "\x1b[201~\r" +
+		"\x1b[200~[ACME-508 billing-fix · report] done: all green" + foot("card:ACME-508") + "\x1b[201~\r"
 	waitUntil(t, "all three lines to arrive", func() bool { return len(read()) >= len(want) })
 	if got := read(); got != want {
 		t.Fatalf("bytes typed into the planner:\n got %q\nwant %q", got, want)

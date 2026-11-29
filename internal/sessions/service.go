@@ -366,6 +366,9 @@ func (s *Service) launch(row domain.Session, cardID, prevID string, old *pty.Ses
 	case first != "" && nudge:
 		go s.deliverNudge(row.ID, ps, first)
 	case first != "":
+		if cardID != "" {
+			first = s.WithCardFooter(row.WorkspaceID, first)
+		}
 		go s.deliverFirstPrompt(ps, first)
 	}
 }
