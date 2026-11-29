@@ -153,6 +153,8 @@ describe("conversation", () => {
     // The live hadron's canvas sits in the orb; without WebGL or 2D (as here) the CSS orb draws it.
     await waitFor(() => expect(document.querySelector(".orb canvas.orbgl")).toHaveAttribute("data-orb", "none"));
     expect(screen.getByText("Listening")).toBeInTheDocument();
+    // Who it talks to shows while it waits for the user, not only once it answers.
+    expect(document.querySelector(".orbto")).toHaveTextContent("Planner");
     // The header button now ends it.
     expect(screen.getAllByRole("button", { name: "End the conversation" })).toHaveLength(2);
     // The grace window before a turn is sent says the user can carry on.
@@ -168,6 +170,16 @@ describe("conversation", () => {
     await user.keyboard("{Escape}");
     expect(mocks.conversationStop).toHaveBeenCalled();
     await waitFor(() => expect(document.querySelector(".orb")).toBeNull());
+  });
+
+  it("names the card it talks to, and says so after a switch from the planner", async () => {
+    await app();
+    act(() => fireConversation({ state: "listening", level: 0, note: "Now talking to billing-fix", binding: { workspace_id: "w1", card_id: "c1", label: "billing-fix" } }));
+    expect(document.querySelector(".orbto")).toHaveTextContent("billing-fix");
+    expect(screen.getByText("Now talking to billing-fix")).toBeInTheDocument();
+    act(() => fireConversation({ state: "thinking", level: 0, binding: { workspace_id: "w1", card_id: "c1", label: "billing-fix" } }));
+    expect(screen.getByText("Talking to billing-fix")).toBeInTheDocument();
+    expect(document.querySelector(".orbto")).toHaveTextContent("billing-fix");
   });
 
   it("ends when the orb is clicked, and shows why it could not start", async () => {

@@ -4,7 +4,10 @@
 //
 //   hadron-mic converse
 //
-//   hadron-mic converse [--input UID] [--output UID]
+//   hadron-mic converse [--input UID] [--output UID] [--plain]
+//
+// --plain, or a worn output (headphones, Bluetooth), skips voice processing: nothing Hadron
+// plays reaches the microphone then, and Bluetooth headphones stay out of call mode.
 //
 // stdout: the microphone as 16 kHz mono s16le, as in record mode.
 // stdin:  frames of op (1 byte) · id (u32 LE) · length (u32 LE) · payload.
@@ -20,6 +23,10 @@ final class Duplex {
     let resampler = Resampler()
     let out = FileHandle.standardOutput
     let lock = NSLock()
+    /// Engines whose voice processing failed. They are kept, never released: their audio units
+    /// still deliver property changes on a queue after a failed start, and a released engine
+    /// there crashes the helper (EXC_BAD_ACCESS in AVAudioIOUnit::IOUnitPropertyListener).
+    var spent: [(AVAudioEngine, AVAudioPlayerNode)] = []
 
     func event(_ s: String) {
         lock.lock()
@@ -40,6 +47,11 @@ final class Duplex {
     /// listening while it speaks (half-duplex).
     func start() {
         let chosenIn = deviceArg("--input"), chosenOut = deviceArg("--output")
+        let outID = chosenOut.isEmpty ? defaultOutputID() : (deviceID(uid: chosenOut) ?? defaultOutputID())
+        if CommandLine.arguments.contains("--plain") || isWorn(outID) {
+            startPlain(input: chosenIn, output: chosenOut)
+            return
+        }
         // Echo cancellation on the chosen devices (or the system's defaults) first. When the
         // defaults fail, try once more with the default devices named outright: voice processing
         // builds its own device pair, and some setups (virtual or USB devices beside the built-in
@@ -62,11 +74,16 @@ final class Duplex {
         }
         // A fresh engine: one whose voice-processing unit failed to initialise does not recover.
         fresh()
-        do { try configure(echo: false, input: chosenIn, output: chosenOut) } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
+        startPlain(input: chosenIn, output: chosenOut)
+    }
+
+    func startPlain(input: String, output: String) {
+        do { try configure(echo: false, input: input, output: output) } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
         event("ready plain")
     }
 
     func fresh() {
+        spent.append((engine, player))
         engine = AVAudioEngine()
         player = AVAudioPlayerNode()
     }

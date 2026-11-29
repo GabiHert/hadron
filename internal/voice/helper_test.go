@@ -122,3 +122,60 @@ func TestTheHelperAnswersOrThePlannerGetsTheUsersOwnWords(t *testing.T) {
 	}
 	_ = pw.Close()
 }
+
+// Switching from the planner to a card keeps what was said (the helper of the new conversation
+// can read it), and the orb says who it now talks to; another workspace starts afresh.
+func TestASwitchKeepsTheSpokenLogAndSaysWhoItTalksTo(t *testing.T) {
+	var mu sync.Mutex
+	var pw *io.PipeWriter
+	c := &Conversation{
+		Open: func(ctx context.Context) (Duplex, error) {
+			pr, w := io.Pipe()
+			mu.Lock()
+			pw = w
+			mu.Unlock()
+			return &fakeDuplex{r: pr, closed: make(chan struct{})}, nil
+		},
+		Transcribers:  func() []Transcriber { return []Transcriber{fixedText{"What's blocked?"}} },
+		Send:          func(Binding, string) error { return nil },
+		Say:           func(string) {},
+		Helper:        func(Binding) Assistant { return &stubAssistant{} },
+		HelperTimeout: 150 * time.Millisecond,
+	}
+	planner := Binding{WorkspaceID: "w1", Label: "the planner"}
+	card := Binding{WorkspaceID: "w1", CardID: "c1", Label: "billing-fix"}
+	if err := c.Start(planner); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.State().Note; n != "" {
+		t.Fatalf("a first start notes %q, want nothing", n)
+	}
+	mu.Lock()
+	w := pw
+	mu.Unlock()
+	_, _ = w.Write(frames(0.002, 20))
+	_, _ = w.Write(frames(0.2, 20))
+	_, _ = w.Write(frames(0.002, 100))
+	waitFor(t, "the helper's answer in the log", func() bool {
+		s := c.Spoken()
+		return len(s) == 1 && s[0].Answer == "Nothing is blocked."
+	})
+
+	if err := c.Start(card); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.State().Note; n != "Now talking to billing-fix" {
+		t.Fatalf("after the switch the orb notes %q", n)
+	}
+	if s := c.Spoken(); len(s) != 1 || s[0].To != planner || s[0].Said != "What's blocked?" {
+		t.Fatalf("the log after the switch = %+v, want the planner turn kept", s)
+	}
+
+	if err := c.Start(Binding{WorkspaceID: "w2", Label: "the planner"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Spoken(); len(s) != 0 {
+		t.Fatalf("another workspace kept %+v", s)
+	}
+	c.Stop("")
+}
