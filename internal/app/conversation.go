@@ -23,7 +23,8 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 			if f := os.Getenv("HADRON_VOICE_MIC_FILE"); f != "" {
 				return voice.NewFileDuplex(ctx, f)
 			}
-			return voice.HelperDuplex{Bin: helperPath("hadron-mic")}.Start(ctx)
+			s := actions.VoiceSettings(st)
+			return voice.HelperDuplex{Bin: helperPath("hadron-mic"), Input: s.InputDevice, Output: s.OutputDevice}.Start(ctx)
 		},
 		Speech:  a.voice,
 		Router:  a.router,

@@ -17,6 +17,8 @@ import (
 // the user holds the key; Hadron stops exactly the process it started.
 type HelperMic struct {
 	Bin string
+	// Device is the chosen microphone's UID, read at each start; nil or empty is the default.
+	Device func() string
 }
 
 // ErrMicDenied says macOS does not let Hadron use the microphone.
@@ -34,6 +36,16 @@ func (m HelperMic) Permission(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+func (m HelperMic) args() []string {
+	args := []string{"record"}
+	if m.Device != nil {
+		if uid := m.Device(); uid != "" {
+			args = append(args, "--input", uid)
+		}
+	}
+	return args
+}
+
 func (m HelperMic) Start(ctx context.Context) (io.ReadCloser, error) {
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	perm, err := m.Permission(cctx)
@@ -44,7 +56,7 @@ func (m HelperMic) Start(ctx context.Context) (io.ReadCloser, error) {
 	if perm == "denied" || perm == "restricted" {
 		return nil, ErrMicDenied
 	}
-	cmd := exec.Command(m.Bin, "record")
+	cmd := exec.Command(m.Bin, m.args()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

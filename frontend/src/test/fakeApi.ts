@@ -2,7 +2,7 @@
 // like the backend enough for the UI to react (rename, move, delete...), so tests can assert both
 // the calls made and what the user then sees.
 import { vi } from "vitest";
-import type { ConversationView, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
+import type { ConversationView, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
 
 export interface Fixture {
   workspaces: Workspace[];
@@ -135,6 +135,10 @@ export const defaultVoice = (): VoiceSettings => ({
   reply_mode: "always", quiet_hours: { enabled: false, from: "22:00", to: "08:00" }, workspaces: {},
 });
 
+export const defaultDevices = (): Pick<VoiceDevices, "inputs" | "outputs"> => ({
+  inputs: [{ uid: "BuiltInMic", name: "MacBook Microphone", transport: "builtin", default: true }, { uid: "usb-1", name: "Acme USB Mic", transport: "usb", default: false }],
+  outputs: [{ uid: "BuiltInSpeaker", name: "MacBook Speakers", transport: "builtin", default: true }, { uid: "bt-1", name: "Beta Buds", transport: "bluetooth", default: false, headphones: true }],
+});
 export const defaultDictation = (): DictationStatus => ({ model: { installed: false, installing: false, done: 0, total: 190983779, dir: "/tmp/voice/models" } });
 
 export const state: {
@@ -184,10 +188,12 @@ export const state: {
   notifications: NotificationsOut;
   voice: VoiceSettings;
   dictation: DictationStatus;
+  /** the Mac's microphones and speakers, as voice_devices lists them */
+  devices: Pick<VoiceDevices, "inputs" | "outputs">;
   /** what dictationStop answers */
   dictationText: string;
   reduceTransparency: boolean;
-} = { reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), dictation: defaultDictation(), dictationText: "", free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
+} = { reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), dictation: defaultDictation(), devices: defaultDevices(), dictationText: "", free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
   mcp: { running: true, url: "http://127.0.0.1:47820/mcp", port: 47820, token: "tok-0123456789abcdef", tool_count: 61, connect_command: "" },
   mcpCalls: [],
   messages: [],
@@ -255,6 +261,7 @@ export const reset = (fx: Fixture = defaultFixture()) => {
   state.notifications = defaultNotifications();
   state.voice = defaultVoice();
   state.dictation = defaultDictation();
+  state.devices = defaultDevices();
   state.dictationText = "";
   freeSeq = 0;
   for (const f of Object.values(fns)) f.mockClear();
@@ -891,6 +898,12 @@ const fns = {
   voice_model_install: vi.fn(async () => { state.dictation.model.installing = true; return clone(state.dictation); }),
   voice_model_remove: vi.fn(async () => { state.dictation.model.installed = false; return clone(state.dictation); }),
   onVoiceModel: vi.fn(() => () => {}),
+  voice_devices: vi.fn(async () => ({ ...clone(state.devices), input: state.voice.input_device ?? "", output: state.voice.output_device ?? "" })),
+  voiceDevicesWatch: vi.fn(async (_on: boolean) => {}),
+  onVoiceDevices: vi.fn((cb: (d: VoiceDevices) => void) => {
+    devices.add(cb);
+    return () => void devices.delete(cb);
+  }),
   conversationStart: vi.fn(async (workspaceId: string, cardId: string, label: string) => { fireConversation({ state: "listening", level: 0, binding: { workspace_id: workspaceId, card_id: cardId || undefined, label } }); }),
   conversationStop: vi.fn(async () => { fireConversation({ state: "off", level: 0 }); }),
   conversationState: vi.fn(async () => ({ state: "off", level: 0 }) as ConversationView),
@@ -922,6 +935,11 @@ export const mocks = fns;
 /** Listeners of voice:state; fireVoiceState plays one. */
 const voiceState = new Set<(s: VoiceState) => void>();
 const conversation = new Set<(s: ConversationView) => void>();
+const devices = new Set<(d: VoiceDevices) => void>();
+/** Pushes a new device list, as Go's voice:devices event does when a device is plugged in. */
+export function fireDevices(d: VoiceDevices) {
+  for (const cb of [...devices]) cb(d);
+}
 /** Pushes a conversation state to the orb, as Go's voice:conversation event does. */
 export function fireConversation(s: ConversationView) {
   for (const cb of [...conversation]) cb(s);

@@ -3904,6 +3904,11 @@
     ]
   },
   {
+    "name": "voice_devices",
+    "mutates": false,
+    "fields": null
+  },
+  {
     "name": "voice_history",
     "mutates": false,
     "fields": [
@@ -4005,6 +4010,16 @@
       },
       {
         "name": "stt_model",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "input_device",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "output_device",
         "required": false,
         "type": "string"
       },

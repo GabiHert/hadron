@@ -45,7 +45,7 @@ func newDictation(st *store.Store, emit func(string, any), speech *voice.Service
 	p.models = &voice.Models{Dir: filepath.Join(home, "voice", "models"), OnProgress: func(s voice.ModelStatus) { emit(eventVoiceModel, s) }}
 	p.worker = &voice.WorkerTranscriber{Bin: helperPath("hadron-stt"), Dir: filepath.Join(home, "voice", "tmp"), Idle: 30 * time.Second, Log: logf}
 	p.dict = &voice.Dictation{
-		Mic:      voice.HelperMic{Bin: helperPath("hadron-mic")},
+		Mic:      voice.HelperMic{Bin: helperPath("hadron-mic"), Device: func() string { return actions.VoiceSettings(st).InputDevice }},
 		Language: "en",
 		OnState:  func(s voice.DictationState) { emit(eventDictation, s) },
 		// Hadron never listens while it talks: pressing the key stops the current line, and the

@@ -2,8 +2,11 @@
 // stdout, until stdin closes or it gets SIGTERM. Hadron starts it when the user holds the
 // dictation key and stops it on release. Adapted from Phonon's audiocap.
 //
-//   hadron-mic record   record until stopped
-//   hadron-mic converse record and play at once, with echo cancellation (Converse.swift)
+//   hadron-mic record [--input UID]                 record until stopped
+//   hadron-mic converse [--input UID] [--output UID] record and play at once, with echo
+//                                                   cancellation (Converse.swift)
+//   hadron-mic devices [--watch]                    the audio devices as JSON (Devices.swift)
+//   hadron-mic play [--output UID] [--volume V] FILE play a WAV on the chosen speaker
 //   hadron-mic status   print the microphone permission (authorized, denied, restricted,
 //                       not_determined) and exit
 //
@@ -52,14 +55,19 @@ case "record":
     break
 case "converse":
     runConverse()
+case "devices":
+    runDevices(watch: args.contains("--watch"))
+case "play":
+    runPlay()
 default:
-    fail("usage: hadron-mic record | converse | status", 1)
+    fail("usage: hadron-mic record | converse | devices | play | status", 1)
 }
 
 guard allowed() else { fail("microphone permission is denied", 2) }
 
 let engine = AVAudioEngine()
 let input = engine.inputNode
+useDevice(input, uid: deviceArg("--input"), what: "microphone")
 let format = input.outputFormat(forBus: 0)
 if format.sampleRate == 0 || format.channelCount == 0 { fail("no microphone is available", 4) }
 let resampler = Resampler()

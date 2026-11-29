@@ -47,8 +47,21 @@ const DuplexRate = 24000
 // HelperDuplex runs `hadron-mic converse`.
 type HelperDuplex struct {
 	Bin string
+	// Input and Output are the chosen devices' UIDs; empty is the system default.
+	Input, Output string
 	// Ready bounds the wait for the microphone to open, the macOS permission prompt included.
 	Ready time.Duration
+}
+
+func (m HelperDuplex) args() []string {
+	args := []string{"converse"}
+	if m.Input != "" {
+		args = append(args, "--input", m.Input)
+	}
+	if m.Output != "" {
+		args = append(args, "--output", m.Output)
+	}
+	return args
 }
 
 // Start opens the microphone and the speaker; it returns once both run.
@@ -63,7 +76,7 @@ func (m HelperDuplex) Start(ctx context.Context) (Duplex, error) {
 	if perm == "denied" || perm == "restricted" {
 		return nil, ErrMicDenied
 	}
-	cmd := exec.Command(m.Bin, "converse")
+	cmd := exec.Command(m.Bin, m.args()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

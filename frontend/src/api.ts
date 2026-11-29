@@ -1,7 +1,7 @@
 // Typed client for the action registry. Every UI mutation goes through here, and so through
 // App.Invoke. The types are hand-written to match internal/domain and internal/actions; a Vitest
 // test checks that every action in internal/actions/testdata/actions.json has a wrapper below.
-import { ChooseFolder, ConversationStart, ConversationState, ConversationStop, DictationCancel, DictationStart, DictationStop, Invoke } from "../wailsjs/go/app/App";
+import { ChooseFolder, ConversationStart, ConversationState, ConversationStop, DictationCancel, DictationStart, DictationStop, Invoke, VoiceDevicesWatch } from "../wailsjs/go/app/App";
 import { EventsOn } from "../wailsjs/runtime/runtime";
 
 export type Role = "needs-you" | "active" | "blocked" | "done" | "backlog" | "";
@@ -894,6 +894,9 @@ export interface VoiceSettings {
   workspaces: Record<string, VoiceWorkspaceSettings>;
   stt_url?: string;
   stt_model?: string;
+  /** The chosen microphone and speaker by uid; empty or missing is the system default. */
+  input_device?: string;
+  output_device?: string;
 }
 export interface VoiceSettingsOut {
   settings: VoiceSettings;
@@ -989,7 +992,31 @@ export const voice_settings_set = (a: {
   workspaces?: Record<string, VoiceWorkspaceSettings | null>;
   stt_url?: string;
   stt_model?: string;
+  input_device?: string;
+  output_device?: string;
 }) => call<VoiceSettingsOut>("voice_settings_set", a);
+
+export interface AudioDevice {
+  uid: string;
+  name: string;
+  transport: string;
+  default: boolean;
+  headphones?: boolean;
+}
+export interface VoiceDevices {
+  inputs: AudioDevice[];
+  outputs: AudioDevice[];
+  input: string;
+  output: string;
+  input_missing?: boolean;
+  output_missing?: boolean;
+}
+export const voice_devices = () => call<VoiceDevices>("voice_devices", {});
+/** Window-only: keeps the device list current (voice:devices) while a picker is open. */
+export const voiceDevicesWatch = (on: boolean) => VoiceDevicesWatch(on);
+export function onVoiceDevices(cb: (d: VoiceDevices) => void): () => void {
+  return EventsOn("voice:devices", (d: VoiceDevices) => cb(d));
+}
 export const voice_model_status = () => call<DictationStatus>("voice_model_status", {});
 export const voice_model_install = () => call<DictationStatus>("voice_model_install", {});
 export const voice_model_remove = () => call<DictationStatus>("voice_model_remove", {});

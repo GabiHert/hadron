@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { ChatLine } from "./components/Chat";
 import { reloadVoiceSettings, resetConversationView, resetVoiceView } from "./components/Voice";
-import { fireConversation, fireVoiceState, message, mocks, reset, state } from "./test/fakeApi";
+import { fireConversation, fireDevices, fireVoiceState, message, mocks, reset, state } from "./test/fakeApi";
 
 vi.mock("./api", async () => (await import("./test/fakeApi")).apiMock);
 
@@ -69,6 +69,44 @@ describe("the chat header's speaker", () => {
     expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ quiet_hours: { enabled: true, from: "22:00", to: "08:00" } });
     // Nothing technical anywhere.
     expect(pop.textContent).not.toMatch(/kokoro|server|url|model|engine|http|MB/i);
+  });
+});
+
+describe("microphone and speaker", () => {
+  it("picks devices in the speaker menu, keeps the list live, and marks a chosen one that is unplugged", async () => {
+    state.voice.enabled = true;
+    state.voice.seen = true;
+    const user = await app();
+    await user.click(await screen.findByRole("button", { name: "Voice options" }));
+    const pop = screen.getByRole("dialog", { name: "Voice options" });
+    const speaker = await within(pop).findByRole("combobox", { name: "Speaker" });
+    await within(speaker).findByRole("option", { name: "Beta Buds" });
+    expect(within(speaker).getByRole("option", { name: "System default (MacBook Speakers)" })).toBeInTheDocument();
+    expect(mocks.voiceDevicesWatch).toHaveBeenLastCalledWith(true);
+    await user.selectOptions(speaker, "Beta Buds");
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ output_device: "bt-1" });
+    const mic = within(pop).getByRole("combobox", { name: "Microphone" });
+    await user.selectOptions(mic, "Acme USB Mic");
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ input_device: "usb-1" });
+    // The buds run out of battery: the list updates, and the choice stays, marked.
+    act(() => fireDevices({ inputs: state.devices.inputs, outputs: state.devices.outputs.filter((d) => d.uid !== "bt-1"), input: "usb-1", output: "bt-1" }));
+    await within(speaker).findByRole("option", { name: "The chosen speaker (not connected)" });
+    expect((speaker as HTMLSelectElement).value).toBe("bt-1");
+    await user.selectOptions(speaker, "System default (MacBook Speakers)");
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ output_device: "" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(mocks.voiceDevicesWatch).toHaveBeenLastCalledWith(false));
+  });
+
+  it("has the same two pickers in Settings, General", async () => {
+    const user = await app();
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "General" }));
+    const mic = await screen.findByRole("combobox", { name: "Microphone" });
+    await within(mic).findByRole("option", { name: "Acme USB Mic" });
+    expect(screen.getByRole("combobox", { name: "Speaker" })).toBeInTheDocument();
+    await user.selectOptions(mic, "Acme USB Mic");
+    expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ input_device: "usb-1" });
   });
 });
 

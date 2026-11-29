@@ -13,6 +13,7 @@ for its "What's new" window.
 - Hadron can speak. Turn it on with the speaker in the planner chat's header: it reads a card's question, a card waiting for your go, the planner's replies, blocked cards and finished cards (several at once become one line). It starts speaking at once with your Mac's voice, and fetches its own voices by itself the first time; there is nothing to set up.
 - The speaker's menu has everything else: a voice (Aria, Bella, Nova, Theo, Adam, George or your Mac's voice, each with a sample), what to read aloud, when (always, when Hadron isn't in front, or only when you ask), mute for an hour or until tomorrow, and quiet hours. While Hadron speaks, the speaker shows a level meter, and a click stops it.
 - Every chat message has a speak button that reads it aloud now, and stops it when pressed again.
+- Choose the microphone and the speaker Hadron uses, in Settings → General → Voice or under Devices in the speaker's menu. Both start on System default, the list updates as you plug devices in or out, and when the one you chose isn't connected Hadron uses the system default until it's back.
 - Dictation: hold the mic button in any chat, or hold ⌥Space while typing, and what you say goes into the message for you to send. It runs on this Mac and gets ready by itself the first time. Hadron stops talking while you dictate and listens only while you hold.
 
 ## [0.2.47] - 2026-11-28

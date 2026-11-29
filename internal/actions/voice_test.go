@@ -340,3 +340,35 @@ func TestVoiceVoicesAreFriendly(t *testing.T) {
 	}
 	saidEventually(t, l, "Hi, this is your Mac's voice.")
 }
+
+func TestVoiceDevicesAndTheirSettings(t *testing.T) {
+	deps, rec := testDeps(t)
+	deps.VoiceDevices = func(context.Context) (voice.DeviceList, error) {
+		return voice.DeviceList{
+			Inputs:  []voice.AudioDevice{{UID: "BuiltInMic", Name: "Built-in Microphone", Transport: "builtin", Default: true}},
+			Outputs: []voice.AudioDevice{{UID: "BuiltInSpeaker", Name: "Built-in Speakers", Default: true}, {UID: "bt-1", Name: "Beta Buds", Transport: "bluetooth", Headphones: true}},
+		}, nil
+	}
+	r := NewRegistry(deps)
+	RegisterAll(r)
+	h := &harness{t: t, reg: r, rec: rec}
+	var got VoiceDevicesOut
+	h.do("voice_devices", nil, &got)
+	if len(got.Inputs) != 1 || len(got.Outputs) != 2 || got.Input != "" || got.Output != "" {
+		t.Fatalf("devices = %+v", got)
+	}
+	var s VoiceSettingsOut
+	h.do("voice_settings_set", m{"input_device": "usb-gone", "output_device": "bt-1"}, &s)
+	if s.Settings.InputDevice != "usb-gone" || s.Settings.OutputDevice != "bt-1" {
+		t.Fatalf("settings = %+v", s.Settings)
+	}
+	h.do("voice_devices", nil, &got)
+	if got.Output != "bt-1" || got.OutputMissing || !got.InputMissing {
+		t.Fatalf("a chosen device that is not connected is marked missing: %+v", got)
+	}
+	var cleared VoiceSettingsOut
+	h.do("voice_settings_set", m{"input_device": "", "output_device": ""}, &cleared)
+	if cleared.Settings.InputDevice != "" || cleared.Settings.OutputDevice != "" {
+		t.Fatalf("empty goes back to the system default: %+v", cleared.Settings)
+	}
+}

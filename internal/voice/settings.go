@@ -70,6 +70,10 @@ type Settings struct {
 	Workspaces map[string]WorkspaceSettings `json:"workspaces" jsonschema:"per-workspace overrides, by workspace id"`
 	// SttURL, when set, is a transcription server on this Mac tried before Hadron's own worker.
 	SttURL string `json:"stt_url,omitempty" jsonschema:"an OpenAI-compatible transcription endpoint on this Mac, such as http://127.0.0.1:2022/v1/audio/transcriptions; tried before Hadron's own speech model"`
+	// InputDevice and OutputDevice are the chosen microphone and speaker by UID; empty is the
+	// system default. A chosen device that is not connected falls back to the default.
+	InputDevice  string `json:"input_device,omitempty" jsonschema:"the microphone for dictation and conversation, by uid from voice_devices; empty is the system default"`
+	OutputDevice string `json:"output_device,omitempty" jsonschema:"the speaker for read-aloud and conversation, by uid from voice_devices; empty is the system default"`
 	// SttModel, when set, is a whisper.cpp ggml model file used instead of the downloaded one.
 	SttModel string `json:"stt_model,omitempty" jsonschema:"a whisper.cpp ggml model file to use instead of downloading one, as an absolute path"`
 }

@@ -122,6 +122,8 @@ type Deps struct {
 	// VoiceTalk is the hands-free conversation; while it is on, replies on its chat are spoken
 	// at once and everything else is held for a summary. Nil in tests.
 	VoiceTalk *voice.Conversation
+	// VoiceDevices lists the Mac's microphones and speakers; nil in tests.
+	VoiceDevices func(ctx context.Context) (voice.DeviceList, error)
 }
 
 // Spec describes an action.

@@ -49,3 +49,7 @@ export function PtyResize(arg1, arg2, arg3) {
 export function PtyWrite(arg1, arg2) {
   return window['go']['app']['App']['PtyWrite'](arg1, arg2);
 }
+
+export function VoiceDevicesWatch(arg1) {
+  return window['go']['app']['App']['VoiceDevicesWatch'](arg1);
+}

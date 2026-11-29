@@ -330,6 +330,8 @@ function VoiceMenu({ anchor, pop, onClose, onTurnOn }: { anchor: RefObject<HTMLE
           <label key={w.id} className="vrow vopt"><input type="radio" name="when" checked={s.reply_mode === w.id} onChange={() => void set({ reply_mode: w.id })} /><span>{w.label}</span></label>
         ))}
       </div>
+      <div className="vsec">Devices</div>
+      <DevicePickers inMenu />
       <div className="vsec" />
       <div className="vrow">
         {muted ? (
@@ -348,6 +350,70 @@ function VoiceMenu({ anchor, pop, onClose, onTurnOn }: { anchor: RefObject<HTMLE
         </span>
       </label>
     </Popover>
+  );
+}
+
+/**
+ * The Mac's microphones and speakers, kept current while any picker is on screen: Go watches the
+ * devices only while at least one is mounted, and a device plugged in or out shows at once.
+ */
+let deviceWatchers = 0;
+export function useDevices(): api.VoiceDevices | null {
+  const [d, setD] = useState<api.VoiceDevices | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void api.voice_devices().then((v) => alive && setD(v), () => {});
+    if (deviceWatchers++ === 0) void api.voiceDevicesWatch(true).catch(() => {});
+    const off = api.onVoiceDevices((v) => setD(v));
+    return () => {
+      alive = false;
+      off();
+      if (--deviceWatchers === 0) void api.voiceDevicesWatch(false).catch(() => {});
+    };
+  }, []);
+  return d;
+}
+
+/**
+ * Microphone and Speaker pickers: System default first, then the Mac's devices by name. A chosen
+ * device that is not plugged in stays chosen and says so; Hadron uses the default meanwhile.
+ */
+export function DevicePickers({ inMenu = false }: { inMenu?: boolean }) {
+  const { settings } = useVoice();
+  const d = useDevices();
+  if (!settings) return null;
+  const set = async (a: { input_device?: string; output_device?: string }) => {
+    try {
+      await api.voice_settings_set(a);
+    } finally {
+      await reloadVoiceSettings();
+    }
+  };
+  const pickers: { what: "Microphone" | "Speaker"; value: string; list: api.AudioDevice[]; key: "input_device" | "output_device" }[] = [
+    { what: "Microphone", value: settings.input_device ?? "", list: d?.inputs ?? [], key: "input_device" },
+    { what: "Speaker", value: settings.output_device ?? "", list: d?.outputs ?? [], key: "output_device" },
+  ];
+  return (
+    <>
+      {pickers.map((p) => {
+        const def = p.list.find((x) => x.default);
+        const missing = p.value !== "" && d !== null && !p.list.some((x) => x.uid === p.value);
+        const select = (
+          <select className="in vdev" aria-label={p.what} value={p.value} onChange={(e) => void set({ [p.key]: e.target.value })}>
+            <option value="">{def ? `System default (${def.name})` : "System default"}</option>
+            {missing ? <option value={p.value}>{`The chosen ${p.what.toLowerCase()} (not connected)`}</option> : null}
+            {p.list.map((x) => (
+              <option key={x.uid} value={x.uid}>{x.name}</option>
+            ))}
+          </select>
+        );
+        return inMenu ? (
+          <div key={p.key} className="vrow vdevrow"><span>{p.what}</span>{select}</div>
+        ) : (
+          <label key={p.key} className="inline"><span style={{ minWidth: 84 }}>{p.what}</span>{select}</label>
+        );
+      })}
+    </>
   );
 }
 

@@ -70,6 +70,11 @@ type App struct {
 	// speaker while it runs.
 	talk   *voice.Conversation
 	router *voice.RoutedPlayer
+	// devices keeps the Microphone and Speaker pickers current while one is open; devRelease
+	// lets go of the window's hold.
+	devices    *voice.DeviceWatch
+	devMu      sync.Mutex
+	devRelease func()
 	// guard keeps ⌘Q, the menu's Quit and the Dock's from quitting by accident.
 	guard *quitguard.Guard
 
@@ -185,7 +190,13 @@ func New(st *store.Store) *App {
 	a.kokoro = &voice.KokoroWorker{Bin: helperPath("hadron-tts"), Dir: filepath.Join(run.Home(), "voice", "models"), Idle: 90 * time.Second,
 		OnModel: func(ms voice.ModelStatus) { a.emit(actions.EventVoicePrep, ms) },
 		Log:     func(line string) { a.log.Warn("voice worker", "line", line) }}
-	a.router = &voice.RoutedPlayer{Default: &voice.AfplayPlayer{OnLevel: func(l float64) { a.emit(actions.EventVoiceLevel, l) }}}
+	// Read-aloud plays on the chosen speaker: afplay for the system default, the helper otherwise.
+	level := func(l float64) { a.emit(actions.EventVoiceLevel, l) }
+	a.router = &voice.RoutedPlayer{Default: &voice.DevicePlayer{Default: &voice.AfplayPlayer{OnLevel: level}, Bin: helperPath("hadron-mic"), OnLevel: level,
+		Output: func() string { return actions.VoiceSettings(st).OutputDevice }}}
+	a.devices = &voice.DeviceWatch{Bin: helperPath("hadron-mic"), OnChange: func(l voice.DeviceList) {
+		a.emit(eventVoiceDevices, actions.DevicesOut(l, actions.VoiceSettings(st)))
+	}}
 	a.voice = voice.New(voice.Config{
 		EngineList: func() []voice.Engine { return actions.VoiceEngines(actions.VoiceSettings(st), a.kokoro) },
 		Player:     a.router,
@@ -196,7 +207,7 @@ func New(st *store.Store) *App {
 	a.voiceDone = actions.NewDoneBatch(func() actions.Deps { return a.reg.Deps() })
 	a.dict = newDictation(st, a.emit, a.voice, func(line string) { a.log.Warn("speech worker", "line", line) })
 	a.talk = newConversation(a, st)
-	a.reg = actions.NewRegistry(actions.Deps{VoiceTalk: a.talk, VoiceKokoro: a.kokoro, Voice: a.voice, VoiceDone: a.voiceDone, VoiceModels: a.dict.models, STTWorkerPID: a.dict.worker.PID, Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
+	a.reg = actions.NewRegistry(actions.Deps{VoiceTalk: a.talk, VoiceDevices: a.listDevices, VoiceKokoro: a.kokoro, Voice: a.voice, VoiceDone: a.voiceDone, VoiceModels: a.dict.models, STTWorkerPID: a.dict.worker.PID, Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
 	a.integ.FieldChanged = a.reg.FieldChanged
 	a.integ.Events = a.reg.RunEvents
 	if err := a.integ.Sync(); err != nil {
@@ -452,6 +463,7 @@ func (a *App) shutdown() {
 	}
 	a.mu.Unlock()
 	a.talk.Stop("")
+	a.devices.Close()
 	a.voice.Close()
 	a.kokoro.Close()
 	a.dict.dict.Cancel()

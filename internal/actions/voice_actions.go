@@ -80,21 +80,57 @@ type EngineStatus struct {
 
 // VoiceSettingsSetIn is the input of voice_settings_set. Fields left out are kept.
 type VoiceSettingsSetIn struct {
-	Enabled    *bool                               `json:"enabled,omitempty" jsonschema:"voice at all"`
-	Voice      *string                             `json:"voice,omitempty" jsonschema:"the voice: aria, bella, nova, theo, adam, george, or mac (the Mac's own voice)"`
-	Seen       *bool                               `json:"seen,omitempty" jsonschema:"the first-use popover was answered"`
-	Engines    *[]string                           `json:"engines,omitempty" jsonschema:"advanced: the whole engine order, kokoro and say; Hadron picks it by itself"`
-	KokoroURL  *string                             `json:"kokoro_url,omitempty" jsonschema:"advanced: a Kokoro server on this Mac to use instead of Hadron's own voice; empty goes back to Hadron's own"`
-	Voices     map[string]string                   `json:"voices,omitempty" jsonschema:"voices to set, by engine; an empty value goes back to the engine's default; engines left out are kept"`
-	Speed      *float64                            `json:"speed,omitempty" jsonschema:"0.5 to 2"`
-	Volume     *float64                            `json:"volume,omitempty" jsonschema:"0 to 1"`
-	Events     map[string]bool                     `json:"events,omitempty" jsonschema:"events to switch on or off: question, gate, planner_reply, done, blocked, speak; others are kept"`
-	ReplyMode  *string                             `json:"reply_mode,omitempty" jsonschema:"always, unfocused or on_press"`
-	Quiet      *voice.QuietHours                   `json:"quiet_hours,omitempty" jsonschema:"the whole quiet-hours setting"`
-	Mute       *string                             `json:"mute,omitempty" jsonschema:"off, 1h (one hour) or tomorrow (until 08:00 tomorrow)"`
-	SttURL     *string                             `json:"stt_url,omitempty" jsonschema:"a transcription server on this Mac tried first for dictation; empty removes it"`
-	SttModel   *string                             `json:"stt_model,omitempty" jsonschema:"a whisper.cpp model file to use instead of the downloaded one; empty goes back to the download"`
-	Workspaces map[string]*voice.WorkspaceSettings `json:"workspaces,omitempty" jsonschema:"workspace overrides to set, by workspace id; null removes one; others are kept"`
+	Enabled      *bool                               `json:"enabled,omitempty" jsonschema:"voice at all"`
+	Voice        *string                             `json:"voice,omitempty" jsonschema:"the voice: aria, bella, nova, theo, adam, george, or mac (the Mac's own voice)"`
+	Seen         *bool                               `json:"seen,omitempty" jsonschema:"the first-use popover was answered"`
+	Engines      *[]string                           `json:"engines,omitempty" jsonschema:"advanced: the whole engine order, kokoro and say; Hadron picks it by itself"`
+	KokoroURL    *string                             `json:"kokoro_url,omitempty" jsonschema:"advanced: a Kokoro server on this Mac to use instead of Hadron's own voice; empty goes back to Hadron's own"`
+	Voices       map[string]string                   `json:"voices,omitempty" jsonschema:"voices to set, by engine; an empty value goes back to the engine's default; engines left out are kept"`
+	Speed        *float64                            `json:"speed,omitempty" jsonschema:"0.5 to 2"`
+	Volume       *float64                            `json:"volume,omitempty" jsonschema:"0 to 1"`
+	Events       map[string]bool                     `json:"events,omitempty" jsonschema:"events to switch on or off: question, gate, planner_reply, done, blocked, speak; others are kept"`
+	ReplyMode    *string                             `json:"reply_mode,omitempty" jsonschema:"always, unfocused or on_press"`
+	Quiet        *voice.QuietHours                   `json:"quiet_hours,omitempty" jsonschema:"the whole quiet-hours setting"`
+	Mute         *string                             `json:"mute,omitempty" jsonschema:"off, 1h (one hour) or tomorrow (until 08:00 tomorrow)"`
+	SttURL       *string                             `json:"stt_url,omitempty" jsonschema:"a transcription server on this Mac tried first for dictation; empty removes it"`
+	SttModel     *string                             `json:"stt_model,omitempty" jsonschema:"a whisper.cpp model file to use instead of the downloaded one; empty goes back to the download"`
+	InputDevice  *string                             `json:"input_device,omitempty" jsonschema:"the microphone by uid from voice_devices; empty goes back to the system default"`
+	OutputDevice *string                             `json:"output_device,omitempty" jsonschema:"the speaker by uid from voice_devices; empty goes back to the system default"`
+	Workspaces   map[string]*voice.WorkspaceSettings `json:"workspaces,omitempty" jsonschema:"workspace overrides to set, by workspace id; null removes one; others are kept"`
+}
+
+// VoiceDevicesOut is what voice_devices returns, and what the window gets when devices change.
+type VoiceDevicesOut struct {
+	Inputs  []voice.AudioDevice `json:"inputs"`
+	Outputs []voice.AudioDevice `json:"outputs"`
+	// Input and Output are the chosen devices' uids; empty is the system default.
+	Input  string `json:"input"`
+	Output string `json:"output"`
+	// InputMissing and OutputMissing are true when the chosen device is not connected now.
+	InputMissing  bool `json:"input_missing,omitempty"`
+	OutputMissing bool `json:"output_missing,omitempty"`
+}
+
+// DevicesOut joins the device list with the chosen devices.
+func DevicesOut(l voice.DeviceList, s voice.Settings) VoiceDevicesOut {
+	out := VoiceDevicesOut{Inputs: l.Inputs, Outputs: l.Outputs, Input: s.InputDevice, Output: s.OutputDevice}
+	if out.Inputs == nil {
+		out.Inputs = []voice.AudioDevice{}
+	}
+	if out.Outputs == nil {
+		out.Outputs = []voice.AudioDevice{}
+	}
+	has := func(list []voice.AudioDevice, uid string) bool {
+		for _, d := range list {
+			if d.UID == uid {
+				return true
+			}
+		}
+		return false
+	}
+	out.InputMissing = s.InputDevice != "" && !has(l.Inputs, s.InputDevice)
+	out.OutputMissing = s.OutputDevice != "" && !has(l.Outputs, s.OutputDevice)
+	return out
 }
 
 // VoiceSettingsOut is what voice_settings_get and _set return.
@@ -341,6 +377,12 @@ func registerVoice(r *Registry) {
 			if in.SttModel != nil {
 				s.SttModel = strings.TrimSpace(*in.SttModel)
 			}
+			if in.InputDevice != nil {
+				s.InputDevice = strings.TrimSpace(*in.InputDevice)
+			}
+			if in.OutputDevice != nil {
+				s.OutputDevice = strings.TrimSpace(*in.OutputDevice)
+			}
 			if in.Mute != nil {
 				now := time.Now()
 				switch *in.Mute {
@@ -451,6 +493,19 @@ func registerVoice(r *Registry) {
 				out.Voices = append(out.Voices, ch)
 			}
 			return out, nil
+		})
+
+	Register(r, Spec{Name: "voice_devices", Description: "The Mac's microphones and speakers now, each by uid and name, with the system default, whether a speaker is headphones, and the ones chosen in the voice settings (empty is the system default). A chosen device that is not connected is listed as missing and the default is used."},
+		func(ctx context.Context, c *Call, in struct{}) (VoiceDevicesOut, error) {
+			if c.Deps.VoiceDevices == nil {
+				return VoiceDevicesOut{}, errors.New("audio devices are not available here")
+			}
+			l, err := c.Deps.VoiceDevices(ctx)
+			if err != nil {
+				return VoiceDevicesOut{}, err
+			}
+			s := VoiceSettings(c.Store)
+			return DevicesOut(l, s), nil
 		})
 
 	Register(r, Spec{Name: "voice_history", Description: "The last things Hadron's voice said or dropped, newest first: the text, why it spoke (question, gate, planner_reply, done, blocked, speak, test), the engine, and the outcome (spoken, stopped, dropped, failed) with the error."},

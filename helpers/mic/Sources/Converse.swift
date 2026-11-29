@@ -4,6 +4,8 @@
 //
 //   hadron-mic converse
 //
+//   hadron-mic converse [--input UID] [--output UID]
+//
 // stdout: the microphone as 16 kHz mono s16le, as in record mode.
 // stdin:  frames of op (1 byte) · id (u32 LE) · length (u32 LE) · payload.
 //         'P' plays the payload, 24 kHz mono s16le; 'S' stops what plays; 'Q' quits.
@@ -54,6 +56,9 @@ final class Duplex {
 
     func configure(echo: Bool) throws {
         let input = engine.inputNode
+        // The chosen devices first: voice processing is set up for the devices the units use.
+        useDevice(input, uid: deviceArg("--input"), what: "microphone")
+        useDevice(engine.outputNode, uid: deviceArg("--output"), what: "speaker")
         if echo {
             try input.setVoiceProcessingEnabled(true)
             // Voice processing ducks other apps' audio by default; keep that to the minimum.

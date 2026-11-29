@@ -863,6 +863,10 @@ html,body,#root,.win{overflow:clip}
 .vpop label.vopt{cursor:pointer;margin:0}
 .vpop label.vopt:hover{background:var(--sel)}
 .vpop .vsec{font-size:10.5px;font-weight:600;color:var(--fg3);text-transform:uppercase;letter-spacing:.04em;margin-top:4px;border-top:1px solid var(--border);padding:6px 6px 2px}
+.vpop .vdevrow{justify-content:space-between}
+.vpop .vdevrow>span{flex:none}
+select.vdev{min-width:0;max-width:170px;text-overflow:ellipsis}
+.vpop select.vdev{flex:1;max-width:none;font-size:12.5px;padding:2px 4px;height:24px}
 .vpop .vsec:empty{margin-top:4px;padding:2px 0 0}
 .vpop .vsec:first-child,.vpop .vrow+.vsec:nth-child(2){border-top:0;margin-top:0}
 .vlist{list-style:none;margin:0;padding:0}

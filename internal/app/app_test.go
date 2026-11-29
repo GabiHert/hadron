@@ -51,7 +51,9 @@ func newTestApp(t *testing.T) *App {
 // agent could open the microphone.
 var ptyBridge = map[string]bool{"PtyAttach": true, "PtyDetach": true, "PtyWrite": true, "PtyResize": true, "ChooseFolder": true,
 	"DictationStart": true, "DictationStop": true, "DictationCancel": true,
-	"ConversationStart": true, "ConversationStop": true, "ConversationState": true}
+	"ConversationStart": true, "ConversationStop": true, "ConversationState": true,
+	// Keeps the device pickers' list current; voice_devices is the action for the list itself.
+	"VoiceDevicesWatch": true}
 
 func TestOnlyInvokeAndThePTYBridgeAreBound(t *testing.T) {
 	var bound []string
