@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { ChatLine } from "./components/Chat";
-import { reloadVoiceSettings, resetConversationView, resetVoiceView } from "./components/Voice";
+import { reloadVoiceSettings, resetConversationView, resetVoiceView, VoiceHelperSetting } from "./components/Voice";
 import { fireConversation, fireDevices, fireVoiceState, message, mocks, reset, state } from "./test/fakeApi";
 
 vi.mock("./api", async () => (await import("./test/fakeApi")).apiMock);
@@ -178,5 +178,23 @@ describe("conversation", () => {
     mocks.conversationStart.mockRejectedValueOnce(new Error("macOS does not let Hadron use the microphone"));
     await user.click(screen.getByRole("button", { name: "Talk to the planner" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("macOS does not let Hadron use the microphone");
+  });
+});
+
+describe("the voice helper setting", () => {
+  it("is on with Haiku by default, picks Sonnet, and turns off", async () => {
+    const user = userEvent.setup();
+    render(<VoiceHelperSetting />);
+    const box = await screen.findByRole("checkbox", { name: "Answer quick questions at once" });
+    expect(box).toBeChecked();
+    const model = screen.getByRole("combobox", { name: "Voice helper model" });
+    expect(model).toHaveValue("haiku");
+    await user.selectOptions(model, "sonnet");
+    expect(mocks.voice_settings_set).toHaveBeenCalledWith({ helper_model: "sonnet" });
+    await user.click(box);
+    expect(mocks.voice_settings_set).toHaveBeenCalledWith({ helper: false });
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Answer quick questions at once" })).not.toBeChecked());
+    expect(screen.queryByRole("combobox", { name: "Voice helper model" })).toBeNull();
+    expect(state.voice.helper_off).toBe(true);
   });
 });

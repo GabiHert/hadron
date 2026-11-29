@@ -76,6 +76,10 @@ type Settings struct {
 	OutputDevice string `json:"output_device,omitempty" jsonschema:"the speaker for read-aloud and conversation, by uid from voice_devices; empty is the system default"`
 	// SttModel, when set, is a whisper.cpp ggml model file used instead of the downloaded one.
 	SttModel string `json:"stt_model,omitempty" jsonschema:"a whisper.cpp ggml model file to use instead of downloading one, as an absolute path"`
+	// HelperOff sends every spoken turn to the planner, without the voice helper.
+	HelperOff bool `json:"helper_off,omitempty" jsonschema:"true sends every spoken turn to the planner; false (the default) lets the voice helper answer status questions and small talk"`
+	// HelperModel is the voice helper's model: haiku (the default) or sonnet.
+	HelperModel string `json:"helper_model,omitempty" jsonschema:"the voice helper's model: haiku (default) or sonnet"`
 }
 
 // QuietHours is a daily window, in local time, when Hadron speaks only when asked to.

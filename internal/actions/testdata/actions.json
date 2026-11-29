@@ -4029,6 +4029,16 @@
         "type": "string"
       },
       {
+        "name": "helper",
+        "required": false,
+        "type": "boolean"
+      },
+      {
+        "name": "helper_model",
+        "required": false,
+        "type": "string"
+      },
+      {
         "name": "workspaces",
         "required": false,
         "type": "object"

@@ -96,6 +96,8 @@ type VoiceSettingsSetIn struct {
 	SttModel     *string                             `json:"stt_model,omitempty" jsonschema:"a whisper.cpp model file to use instead of the downloaded one; empty goes back to the download"`
 	InputDevice  *string                             `json:"input_device,omitempty" jsonschema:"the microphone by uid from voice_devices; empty goes back to the system default"`
 	OutputDevice *string                             `json:"output_device,omitempty" jsonschema:"the speaker by uid from voice_devices; empty goes back to the system default"`
+	Helper       *bool                               `json:"helper,omitempty" jsonschema:"in a conversation, let the voice helper answer status questions and small talk (true, the default) or send every turn to the planner (false)"`
+	HelperModel  *string                             `json:"helper_model,omitempty" jsonschema:"the voice helper's model: haiku or sonnet"`
 	Workspaces   map[string]*voice.WorkspaceSettings `json:"workspaces,omitempty" jsonschema:"workspace overrides to set, by workspace id; null removes one; others are kept"`
 }
 
@@ -382,6 +384,16 @@ func registerVoice(r *Registry) {
 			}
 			if in.OutputDevice != nil {
 				s.OutputDevice = strings.TrimSpace(*in.OutputDevice)
+			}
+			if in.Helper != nil {
+				s.HelperOff = !*in.Helper
+			}
+			if in.HelperModel != nil {
+				m := strings.ToLower(strings.TrimSpace(*in.HelperModel))
+				if m != "" && m != "haiku" && m != "sonnet" {
+					return VoiceSettingsOut{}, errors.New("helper_model must be haiku or sonnet")
+				}
+				s.HelperModel = m
 			}
 			if in.Mute != nil {
 				now := time.Now()

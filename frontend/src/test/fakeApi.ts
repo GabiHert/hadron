@@ -873,8 +873,9 @@ const fns = {
   voice_settings_get: vi.fn(async (): Promise<VoiceSettingsOut> => ({ settings: clone(state.voice), events: ["question", "gate", "planner_reply", "done", "blocked", "speak"], reply_modes: ["always", "unfocused", "on_press"], engine_names: ["kokoro", "say"] })),
   voice_settings_set: vi.fn(async (a: Partial<VoiceSettings> & { mute?: "off" | "1h" | "tomorrow"; workspaces?: Record<string, VoiceWorkspaceSettings | null> }): Promise<VoiceSettingsOut> => {
     const v = state.voice;
-    const { mute, workspaces, events, voices, ...rest } = a;
+    const { mute, workspaces, events, voices, helper, ...rest } = a as typeof a & { helper?: boolean };
     Object.assign(v, rest);
+    if (helper !== undefined) v.helper_off = !helper;
     if (events) Object.assign(v.events, events);
     if (voices) Object.assign(v.voices, voices);
     if (workspaces) for (const [id, w] of Object.entries(workspaces)) { if (w) v.workspaces[id] = w; else delete v.workspaces[id]; }

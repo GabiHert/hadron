@@ -2561,6 +2561,8 @@ Change the voice settings. Fields left out are kept: events and voices merge, wo
 | `stt_model` | string | no | a whisper.cpp model file to use instead of the downloaded one; empty goes back to the download |
 | `input_device` | string | no | the microphone by uid from voice_devices; empty goes back to the system default |
 | `output_device` | string | no | the speaker by uid from voice_devices; empty goes back to the system default |
+| `helper` | boolean | no | in a conversation, let the voice helper answer status questions and small talk (true, the default) or send every turn to the planner (false) |
+| `helper_model` | string | no | the voice helper's model: haiku or sonnet |
 | `workspaces` | object | no | workspace overrides to set, by workspace id; null removes one; others are kept |
 
 ### `voice_speak`

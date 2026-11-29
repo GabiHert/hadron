@@ -98,6 +98,8 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 				a.kokoro.Warm()
 			}
 		},
+		// The voice helper answers status questions and small talk; the rest goes to the planner.
+		Helper:   a.voiceHelper,
 		OnState:  func(cs voice.ConversationState) { a.emit(eventConversation, cs) },
 		Idle:     5 * time.Minute,
 		Language: "en",

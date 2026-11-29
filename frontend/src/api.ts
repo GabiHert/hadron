@@ -897,6 +897,10 @@ export interface VoiceSettings {
   /** The chosen microphone and speaker by uid; empty or missing is the system default. */
   input_device?: string;
   output_device?: string;
+  /** True sends every spoken turn to the planner, without the voice helper. */
+  helper_off?: boolean;
+  /** The voice helper's model: haiku (default) or sonnet. */
+  helper_model?: "" | "haiku" | "sonnet";
 }
 export interface VoiceSettingsOut {
   settings: VoiceSettings;
@@ -994,6 +998,8 @@ export const voice_settings_set = (a: {
   stt_model?: string;
   input_device?: string;
   output_device?: string;
+  helper?: boolean;
+  helper_model?: "haiku" | "sonnet";
 }) => call<VoiceSettingsOut>("voice_settings_set", a);
 
 export interface AudioDevice {

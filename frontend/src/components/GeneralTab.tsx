@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CHAPTERS } from "./Tutorial";
 import * as api from "../api";
 import { SETTING_QUIT_GUARD } from "./QuitGuard";
-import { DevicePickers } from "./Voice";
+import { DevicePickers, VoiceHelperSetting } from "./Voice";
 
 /** Whether restored sessions that were working are told to continue; on unless false. */
 export const SETTING_RESTORE_NUDGE = "sessions.restore_nudge";
@@ -138,6 +138,8 @@ export function GeneralTab({ toast, onTutorial }: { toast: (msg: string) => void
       <h5 style={{ margin: "16px 0 6px" }}>Voice</h5>
       <DevicePickers />
       <p className="hint">The microphone Hadron listens on when you dictate or talk with it, and the speaker it reads aloud on. When the one you chose isn't connected, Hadron uses the system default until it is back.</p>
+      <VoiceHelperSetting />
+      <p className="hint">When you talk with Hadron, a small, fast model answers questions about the board and small talk itself, in a second or two. Anything that needs work or a decision goes to the planner in your exact words; it never answers a card's question or approves anything for you. It runs only while you talk.</p>
       {onTutorial ? (
         <>
           <h5 style={{ margin: "16px 0 6px" }}>Tutorial</h5>

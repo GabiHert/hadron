@@ -682,6 +682,14 @@ func (s *Service) label(card *domain.Card, ws domain.Workspace) string {
 // Env is the environment sessions and git run in.
 func (s *Service) Env() []string { return s.baseEnv() }
 
+// Command is the claude command sessions start with: the session.command setting, or claude.
+func (s *Service) Command() string {
+	if v := s.setting(s.cfg.Store, SettingCommand); v != "" {
+		return v
+	}
+	return "claude"
+}
+
 func (s *Service) baseEnv() []string {
 	if s.cfg.Env != nil {
 		return s.cfg.Env()

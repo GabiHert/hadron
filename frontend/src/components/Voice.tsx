@@ -348,6 +348,37 @@ export function useDevices(): api.VoiceDevices | null {
  * Microphone and Speaker pickers: System default first, then the Mac's devices by name. A chosen
  * device that is not plugged in stays chosen and says so; Hadron uses the default meanwhile.
  */
+/**
+ * The voice helper setting: in a conversation, a small fast model answers status questions and
+ * small talk at once; everything else goes to the planner in your own words.
+ */
+export function VoiceHelperSetting() {
+  const { settings } = useVoice();
+  if (!settings) return null;
+  const set = async (a: { helper?: boolean; helper_model?: "haiku" | "sonnet" }) => {
+    try {
+      await api.voice_settings_set(a);
+    } finally {
+      await reloadVoiceSettings();
+    }
+  };
+  const on = !settings.helper_off;
+  return (
+    <div className="inline" style={{ flexWrap: "wrap", gap: 8 }}>
+      <label className="inline">
+        <input type="checkbox" aria-label="Answer quick questions at once" checked={on} onChange={(e) => void set({ helper: e.target.checked })} />
+        <span>Answer quick questions at once</span>
+      </label>
+      {on ? (
+        <select className="in" aria-label="Voice helper model" style={{ width: "auto" }} value={settings.helper_model || "haiku"} onChange={(e) => void set({ helper_model: e.target.value as "haiku" | "sonnet" })}>
+          <option value="haiku">Haiku (fastest)</option>
+          <option value="sonnet">Sonnet</option>
+        </select>
+      ) : null}
+    </div>
+  );
+}
+
 export function DevicePickers({ inMenu = false }: { inMenu?: boolean }) {
   const { settings } = useVoice();
   const d = useDevices();
