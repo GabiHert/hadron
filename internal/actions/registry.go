@@ -53,7 +53,19 @@ const (
 	KindSession  = "session"
 	KindRule     = "rule"
 	KindExternal = "external"
+	// KindVoice is the voice helper, the small session that answers status questions during a
+	// conversation. It may only call VoiceReadable actions.
+	KindVoice = "voice"
 )
+
+// VoiceReadable are the actions the voice helper may call: it reads the board, questions and
+// chats, and changes nothing. Anything that answers, approves or sends goes through the planner.
+var VoiceReadable = map[string]bool{
+	"card_list": true, "card_get": true, "card_fields_get": true, "column_list": true,
+	"chat_read": true, "chat_list": true,
+	"question_list": true, "question_get": true, "gate_list": true,
+	"sessions_running": true, "session_status": true, "workspace_get": true,
+}
 
 // You is the UI's actor.
 var You = Actor{Kind: KindYou}
@@ -337,6 +349,9 @@ func (r *Registry) Invoke(ctx context.Context, actor Actor, name, argsJSON strin
 	e, ok := r.actions[name]
 	if !ok {
 		return "", &UnknownActionError{Name: name, Suggestions: r.suggest(name)}
+	}
+	if actor.Kind == KindVoice && (!VoiceReadable[name] || e.info.Mutates) {
+		return "", fmt.Errorf("the voice helper can only read the board, questions and chats; %s is for the planner. Reply FORWARD to hand this to the planner", name)
 	}
 	raw := json.RawMessage(strings.TrimSpace(argsJSON))
 	started := time.Now()

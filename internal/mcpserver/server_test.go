@@ -323,3 +323,28 @@ func TestTheServerInstructionsPointAtHadronGuide(t *testing.T) {
 		}
 	}
 }
+
+// A registered voice helper reads as the voice actor and is refused writes; once removed, or
+// with a made-up voice header, it is external.
+func TestAVoiceHelperHeaderIsTheVoiceActor(t *testing.T) {
+	f := newFixture(t)
+	header, remove := f.srv.AddVoice(f.ws.ID, "")
+	cs := f.connect(map[string]string{SessionHeader: header})
+	if out, isErr := f.call(cs, "card_get", map[string]any{"card_id": f.card.ID}); isErr {
+		t.Fatalf("card_get as the voice helper: %s", out)
+	}
+	calls, err := f.st.MCPCalls.List(f.ws.ID, 1)
+	if err != nil || len(calls) == 0 || calls[0].Actor != "voice" {
+		t.Fatalf("logged %+v (%v), want actor voice", calls, err)
+	}
+	if out, isErr := f.call(cs, "card_update", map[string]any{"card_id": f.card.ID, "stage": "x"}); !isErr || !strings.Contains(out, "only read") {
+		t.Fatalf("card_update as the voice helper: %q (error %v), want a refusal", out, isErr)
+	}
+	remove()
+	if a := f.srv.actorFor(http.Header{SessionHeader: {header}}); a.Kind != "external" {
+		t.Fatalf("after remove the header is %+v, want external", a)
+	}
+	if a := f.srv.actorFor(http.Header{SessionHeader: {"voice-made-up"}}); a.Kind != "external" {
+		t.Fatalf("a made-up voice header is %+v, want external", a)
+	}
+}
