@@ -111,8 +111,10 @@ describe("a card's folder", () => {
     await user.click(await screen.findByRole("button", { name: "Open dedupe-records" }));
     const panel = await screen.findByRole("complementary", { name: "Card dedupe-records" });
     await user.click(within(panel).getByRole("button", { name: "Card actions" }));
-    await user.type(within(panel).getByRole("textbox", { name: "Card folder" }), "~/code/acme-web");
-    await user.click(within(panel).getByRole("button", { name: "Save" }));
+    // The menu opens over the page (placed inside the window), not inside the panel.
+    const menu = await screen.findByRole("dialog", { name: "Card actions" });
+    await user.type(within(menu).getByRole("textbox", { name: "Card folder" }), "~/code/acme-web");
+    await user.click(within(menu).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mocks.card_update).toHaveBeenCalledWith({ card_id: "c3", cwd: "~/code/acme-web" }));
   });
 

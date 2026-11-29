@@ -1,6 +1,11 @@
 package notifications
 
-import "os/exec"
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+)
 
 // Permission values.
 const (
@@ -22,10 +27,29 @@ type Status struct {
 // Shows says whether a notification would appear on screen.
 func (s Status) Shows() bool { return s.Permission == PermAllowed && s.AlertStyle != "none" }
 
-// BundleID is Hadron's bundle identifier, which the Notifications pane of System Settings uses.
+// BundleID is the release's bundle identifier; a demo build (make demo) has its own.
 const BundleID = "tech.bhlabs.hadron"
+
+var bundleIDRe = regexp.MustCompile(`<key>CFBundleIdentifier</key>\s*<string>([^<]+)</string>`)
+
+// RunningBundleID is the identifier of the bundle this binary runs in, read from its Info.plist,
+// or BundleID when it does not run from a bundle.
+func RunningBundleID() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return BundleID
+	}
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "..", "Info.plist"))
+	if err != nil {
+		return BundleID
+	}
+	if m := bundleIDRe.FindSubmatch(b); m != nil {
+		return string(m[1])
+	}
+	return BundleID
+}
 
 // OpenSystemSettings opens Hadron's page in System Settings, Notifications.
 func OpenSystemSettings() error {
-	return exec.Command("/usr/bin/open", "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id="+BundleID).Run()
+	return exec.Command("/usr/bin/open", "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id="+RunningBundleID()).Run()
 }

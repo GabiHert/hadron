@@ -27,6 +27,7 @@ import { useZoom } from "./state/useZoom";
 import { useGlass } from "./state/useGlass";
 import { cardEl, focusEl, whenReady } from "./commands";
 import type { Env, ModalName } from "./commands";
+import { ConversationOrb } from "./components/Voice";
 import { startThemes, themeActions } from "./theme";
 import { OVERLAY_MAX, usePanelLayout } from "./state/panelLayout";
 
@@ -304,6 +305,7 @@ export default function App() {
       {modal === "tutorial" ? <Tutorial key={tourStart} start={tourStart} mcp={tourMcp} play={playTour} muted={tourMuted} onMute={muteTour} ui={uiTour} ambient={tourAmbient} onAmbient={ambientTour} onClose={endTutorial} /> : null}
       {modal === "feedback" ? <FeedbackModal board={board} area={feedbackArea} onClose={() => setModal(null)} /> : null}
       <QuitGuard toast={actions.toast} />
+      <ConversationOrb />
       {toast ? <div className="toast" role="status">{toast.text}</div> : null}
     </div>
   );

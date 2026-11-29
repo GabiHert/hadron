@@ -2,7 +2,7 @@
 // like the backend enough for the UI to react (rename, move, delete...), so tests can assert both
 // the calls made and what the user then sees.
 import { vi } from "vitest";
-import type { FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
+import type { ConversationView, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
 
 export interface Fixture {
   workspaces: Workspace[];
@@ -131,6 +131,18 @@ export const defaultNotifications = (): NotificationsOut => ({
   events: ["needs_you", "done", "blocked", "planner_reply", "message"],
 });
 
+export const defaultVoice = (): VoiceSettings => ({
+  enabled: false, voice: "aria", engines: ["kokoro", "say"], kokoro_url: "", voices: {}, speed: 1, volume: 0.8,
+  events: { question: true, gate: true, planner_reply: true, done: true, blocked: true, speak: true },
+  reply_mode: "always", quiet_hours: { enabled: false, from: "22:00", to: "08:00" }, workspaces: {},
+});
+
+export const defaultDevices = (): Pick<VoiceDevices, "inputs" | "outputs"> => ({
+  inputs: [{ uid: "BuiltInMic", name: "MacBook Microphone", transport: "builtin", default: true }, { uid: "usb-1", name: "Acme USB Mic", transport: "usb", default: false }],
+  outputs: [{ uid: "BuiltInSpeaker", name: "MacBook Speakers", transport: "builtin", default: true }, { uid: "bt-1", name: "Beta Buds", transport: "bluetooth", default: false, headphones: true }],
+});
+export const defaultDictation = (): DictationStatus => ({ model: { installed: false, installing: false, done: 0, total: 190983779, dir: "/tmp/voice/models" } });
+
 export const state: {
   dash: BlockView[];
   fx: Fixture;
@@ -176,8 +188,14 @@ export const state: {
   /** the Sessions space's free sessions */
   free: FreeSession[];
   notifications: NotificationsOut;
+  voice: VoiceSettings;
+  dictation: DictationStatus;
+  /** the Mac's microphones and speakers, as voice_devices lists them */
+  devices: Pick<VoiceDevices, "inputs" | "outputs">;
+  /** what dictationStop answers */
+  dictationText: string;
   reduceTransparency: boolean;
-} = { reduceTransparency: false, notifications: defaultNotifications(), free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
+} = { reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), dictation: defaultDictation(), devices: defaultDevices(), dictationText: "", free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
   mcp: { running: true, url: "http://127.0.0.1:47820/mcp", port: 47820, token: "tok-0123456789abcdef", tool_count: 61, connect_command: "" },
   mcpCalls: [],
   messages: [],
@@ -243,6 +261,10 @@ export const reset = (fx: Fixture = defaultFixture()) => {
   state.free = [];
   state.reduceTransparency = false;
   state.notifications = defaultNotifications();
+  state.voice = defaultVoice();
+  state.dictation = defaultDictation();
+  state.devices = defaultDevices();
+  state.dictationText = "";
   freeSeq = 0;
   for (const f of Object.values(fns)) f.mockClear();
 };
@@ -850,6 +872,56 @@ const fns = {
   notifications_test: vi.fn(async () => ({ title: "Hadron", body: "Notifications work.", sent: true })),
   notifications_open_system_settings: vi.fn(async () => ({})),
   ui_presence: vi.fn(async () => ({})),
+  voice_settings_get: vi.fn(async (): Promise<VoiceSettingsOut> => ({ settings: clone(state.voice), events: ["question", "gate", "planner_reply", "done", "blocked", "speak"], reply_modes: ["always", "unfocused", "on_press"], engine_names: ["kokoro", "say"] })),
+  voice_settings_set: vi.fn(async (a: Partial<VoiceSettings> & { mute?: "off" | "1h" | "tomorrow"; workspaces?: Record<string, VoiceWorkspaceSettings | null> }): Promise<VoiceSettingsOut> => {
+    const v = state.voice;
+    const { mute, workspaces, events, voices, helper, ...rest } = a as typeof a & { helper?: boolean };
+    Object.assign(v, rest);
+    if (helper !== undefined) v.helper_off = !helper;
+    if (events) Object.assign(v.events, events);
+    if (voices) Object.assign(v.voices, voices);
+    if (workspaces) for (const [id, w] of Object.entries(workspaces)) { if (w) v.workspaces[id] = w; else delete v.workspaces[id]; }
+    if (mute === "off") delete v.muted_until;
+    if (mute === "1h" || mute === "tomorrow") v.muted_until = new Date(Date.now() + 3600_000).toISOString();
+    return fns.voice_settings_get();
+  }),
+  voice_status: vi.fn(async (): Promise<VoiceStatusOut> => ({ speaking: false, queue: 0, waiting: [], muted: false, quiet_hours_now: false, settings: clone(state.voice), dictation: clone(state.dictation),
+    events: ["question", "gate", "planner_reply", "done", "blocked", "speak"], reply_modes: ["always", "unfocused", "on_press"],
+    engines: [{ name: "kokoro", enabled: true, available: true, detail: "54 voices" }, { name: "say", enabled: true, available: true, detail: "macOS say" }] })),
+  voice_speak: vi.fn(async (_a: { text?: string; message_id?: string }) => ({ id: "v1", position: 1, queued: true })),
+  voice_stop: vi.fn(async (_a: { keep_queue?: boolean } = {}) => ({ stopped: true })),
+  voice_test: vi.fn(async (_a: { engine?: string; text?: string; voice?: string; wait?: boolean } = {}): Promise<{ id: string; position: number; queued: boolean; outcome?: "spoken" | "failed"; engine?: string; error?: string; note?: string }> => ({ id: "t1", position: 1, queued: true, outcome: "spoken", engine: "kokoro" })),
+  voice_voices: vi.fn(async () => ({ chosen: state.voice.voice, voices: [
+    { id: "aria", name: "Aria", ready: true }, { id: "theo", name: "Theo", ready: false, downloading: true, progress: 0.4 }, { id: "mac", name: "Mac voice", ready: true },
+  ] })),
+  onVoiceLevel: vi.fn(() => () => {}),
+  onVoicePrep: vi.fn(() => () => {}),
+  voice_history: vi.fn(async () => []),
+  voice_model_status: vi.fn(async () => clone(state.dictation)),
+  voice_model_install: vi.fn(async () => { state.dictation.model.installing = true; return clone(state.dictation); }),
+  voice_model_remove: vi.fn(async () => { state.dictation.model.installed = false; return clone(state.dictation); }),
+  onVoiceModel: vi.fn(() => () => {}),
+  voice_devices: vi.fn(async () => ({ ...clone(state.devices), input: state.voice.input_device ?? "", output: state.voice.output_device ?? "" })),
+  voiceDevicesWatch: vi.fn(async (_on: boolean) => {}),
+  onVoiceDevices: vi.fn((cb: (d: VoiceDevices) => void) => {
+    devices.add(cb);
+    return () => void devices.delete(cb);
+  }),
+  conversationStart: vi.fn(async (workspaceId: string, cardId: string, label: string) => { fireConversation({ state: "listening", level: 0, binding: { workspace_id: workspaceId, card_id: cardId || undefined, label } }); }),
+  conversationStop: vi.fn(async () => { fireConversation({ state: "off", level: 0 }); }),
+  conversationState: vi.fn(async () => ({ state: "off", level: 0 }) as ConversationView),
+  onConversation: vi.fn((cb: (s: ConversationView) => void) => {
+    conversation.add(cb);
+    return () => void conversation.delete(cb);
+  }),
+  dictationStart: vi.fn(async () => {}),
+  dictationStop: vi.fn(async () => state.dictationText),
+  dictationCancel: vi.fn(async () => {}),
+  onDictation: vi.fn(() => () => {}),
+  onVoiceState: vi.fn((cb: (s: VoiceState) => void) => {
+    voiceState.add(cb);
+    return () => void voiceState.delete(cb);
+  }),
   get_update_status: vi.fn(async () => clone(state.update)),
   check_for_update: vi.fn(async () => clone(state.update)),
   start_update: vi.fn(async () => ({})),
@@ -862,3 +934,17 @@ export const apiMock = fns;
 const notificationOpen = new Set<(e: NotificationOpen) => void>();
 export const fireNotificationOpen = (e: NotificationOpen) => notificationOpen.forEach((cb) => cb(e));
 export const mocks = fns;
+
+/** Listeners of voice:state; fireVoiceState plays one. */
+const voiceState = new Set<(s: VoiceState) => void>();
+const conversation = new Set<(s: ConversationView) => void>();
+const devices = new Set<(d: VoiceDevices) => void>();
+/** Pushes a new device list, as Go's voice:devices event does when a device is plugged in. */
+export function fireDevices(d: VoiceDevices) {
+  for (const cb of [...devices]) cb(d);
+}
+/** Pushes a conversation state to the orb, as Go's voice:conversation event does. */
+export function fireConversation(s: ConversationView) {
+  for (const cb of [...conversation]) cb(s);
+}
+export const fireVoiceState = (s: VoiceState) => voiceState.forEach((cb) => cb(s));

@@ -25,6 +25,7 @@ import (
 	"github.com/GabiHert/hadron/internal/sessions"
 	"github.com/GabiHert/hadron/internal/store"
 	"github.com/GabiHert/hadron/internal/update"
+	"github.com/GabiHert/hadron/internal/voice"
 )
 
 // EventChanged is the Wails event the frontend refetches on.
@@ -52,7 +53,19 @@ const (
 	KindSession  = "session"
 	KindRule     = "rule"
 	KindExternal = "external"
+	// KindVoice is the voice helper, the small session that answers status questions during a
+	// conversation. It may only call VoiceReadable actions.
+	KindVoice = "voice"
 )
+
+// VoiceReadable are the actions the voice helper may call: it reads the board, questions and
+// chats, and changes nothing. Anything that answers, approves or sends goes through the planner.
+var VoiceReadable = map[string]bool{
+	"card_list": true, "card_get": true, "card_fields_get": true, "column_list": true,
+	"chat_read": true, "chat_list": true,
+	"question_list": true, "question_get": true, "gate_list": true,
+	"sessions_running": true, "session_status": true, "workspace_get": true,
+}
 
 // You is the UI's actor.
 var You = Actor{Kind: KindYou}
@@ -108,6 +121,21 @@ type Deps struct {
 	PlaySound func(kind string, volume float64) error
 	// Quit quits Hadron past the quit guard. It may be nil, as in tests.
 	Quit func()
+	// Voice speaks. It may be nil, as in most tests: nothing is spoken then. VoiceDone gathers
+	// finished cards into one line; it may be nil too.
+	Voice     *voice.Service
+	VoiceDone *voice.Batch
+	// VoiceModels installs the dictation model; STTWorkerPID is the speech worker's pid, or 0.
+	// Either may be nil, as in tests.
+	VoiceModels  *voice.Models
+	STTWorkerPID func() int
+	// VoiceKokoro is Hadron's own Kokoro voice; nil in tests.
+	VoiceKokoro *voice.KokoroWorker
+	// VoiceTalk is the hands-free conversation; while it is on, replies on its chat are spoken
+	// at once and everything else is held for a summary. Nil in tests.
+	VoiceTalk *voice.Conversation
+	// VoiceDevices lists the Mac's microphones and speakers; nil in tests.
+	VoiceDevices func(ctx context.Context) (voice.DeviceList, error)
 }
 
 // Spec describes an action.
@@ -321,6 +349,9 @@ func (r *Registry) Invoke(ctx context.Context, actor Actor, name, argsJSON strin
 	e, ok := r.actions[name]
 	if !ok {
 		return "", &UnknownActionError{Name: name, Suggestions: r.suggest(name)}
+	}
+	if actor.Kind == KindVoice && (!VoiceReadable[name] || e.info.Mutates) {
+		return "", fmt.Errorf("the voice helper can only read the board, questions and chats; %s is for the planner. Reply FORWARD to hand this to the planner", name)
 	}
 	raw := json.RawMessage(strings.TrimSpace(argsJSON))
 	started := time.Now()

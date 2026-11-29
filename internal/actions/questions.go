@@ -199,6 +199,10 @@ func registerQuestions(r *Registry) {
 			if _, err := postAndRoute(c, ch, msg, chat.ReportNotice(card, "question", q.Text)); err != nil {
 				return q, err
 			}
+			if c.Actor.Kind != KindYou {
+				deps, card, q := c.Deps, card, q
+				c.AfterCommit(func() { speakQuestion(deps, card, q) })
+			}
 			return q, reconcile(c, card)
 		})
 
@@ -384,6 +388,10 @@ func registerQuestions(r *Registry) {
 			if err := c.Store.Messages.Create(&ev); err != nil {
 				return g, err
 			}
+			if c.Actor.Kind != KindYou {
+				deps, card, g := c.Deps, card, g
+				c.AfterCommit(func() { speakGate(deps, card, g) })
+			}
 			return g, reconcile(c, card)
 		})
 
@@ -442,6 +450,10 @@ func registerQuestions(r *Registry) {
 			if err := c.Store.Messages.Create(&ev); err != nil {
 				return g, err
 			}
+			if c.Actor.Kind != KindYou {
+				deps, card, g := c.Deps, card, g
+				c.AfterCommit(func() { speakGate(deps, card, g) })
+			}
 			return g, reconcile(c, card)
 		})
 
@@ -474,6 +486,10 @@ func registerQuestions(r *Registry) {
 			ev := domain.Message{WorkspaceID: card.WorkspaceID, Channel: chat.CardChannel(card.ID), Author: authorOf(c.Actor), Kind: "event", Text: fmt.Sprintf("Cleared the %s gate", g.Kind), Delivered: true}
 			if err := c.Store.Messages.Create(&ev); err != nil {
 				return g, err
+			}
+			if c.Actor.Kind != KindYou {
+				deps, card, g := c.Deps, card, g
+				c.AfterCommit(func() { speakGate(deps, card, g) })
 			}
 			return g, reconcile(c, card)
 		})

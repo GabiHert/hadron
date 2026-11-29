@@ -22,6 +22,7 @@ import (
 	"github.com/GabiHert/hadron/internal/dlog"
 	"github.com/GabiHert/hadron/internal/run"
 	"github.com/GabiHert/hadron/internal/store"
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -59,6 +60,26 @@ type Server struct {
 	mu   sync.Mutex
 	http *http.Server
 	port int
+
+	voiceMu sync.Mutex
+	voices  map[string]actions.Actor
+}
+
+// AddVoice registers a voice helper for a conversation: its MCP calls carry the returned
+// session header and act as the voice actor, which may only read. remove forgets it.
+func (s *Server) AddVoice(workspaceID, cardID string) (header string, remove func()) {
+	header = "voice-" + uuid.NewString()
+	s.voiceMu.Lock()
+	if s.voices == nil {
+		s.voices = map[string]actions.Actor{}
+	}
+	s.voices[header] = actions.Actor{Kind: actions.KindVoice, WorkspaceID: workspaceID, CardID: cardID}
+	s.voiceMu.Unlock()
+	return header, func() {
+		s.voiceMu.Lock()
+		delete(s.voices, header)
+		s.voiceMu.Unlock()
+	}
 }
 
 // New returns a stopped server.
@@ -243,9 +264,19 @@ func (s *Server) allowedHost(hostport string) bool {
 }
 
 // actorFor maps the session header to who is calling: the planner's session is the planner, a
-// card's session is session:<nick>, and anything else is external.
+// card's session is session:<nick>, a registered voice helper is voice, and anything else is
+// external.
 func (s *Server) actorFor(header http.Header) actions.Actor {
 	id := strings.TrimSpace(header.Get(SessionHeader))
+	if strings.HasPrefix(id, "voice-") {
+		s.voiceMu.Lock()
+		a, ok := s.voices[id]
+		s.voiceMu.Unlock()
+		if ok {
+			return a
+		}
+		return actions.Actor{Kind: actions.KindExternal}
+	}
 	if id == "" || s.opts.Store == nil {
 		return actions.Actor{Kind: actions.KindExternal}
 	}
@@ -265,7 +296,7 @@ func (s *Server) actorFor(header http.Header) actions.Actor {
 
 const instructions = "Hadron runs Claude Code sessions as cards on a board. Every tool is one Hadron action. " +
 	"Call hadron_guide before you guess how a feature works (topics: overview, chat, questions, reports, widgets, " +
-	"dashboard, sessions, fields-links, rules-filters, integrations, prompts, keyboard, notifications, feedback, debugging); it explains each part of Hadron " +
+	"dashboard, sessions, fields-links, rules-filters, integrations, prompts, keyboard, notifications, voice, feedback, debugging); it explains each part of Hadron " +
 	"and has widget examples. Call app_status for the version. Errors say what to fix."
 
 func (s *Server) mcpServer() *mcp.Server {

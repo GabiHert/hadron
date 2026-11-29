@@ -555,6 +555,11 @@
         "name": "text",
         "required": true,
         "type": "string"
+      },
+      {
+        "name": "via",
+        "required": false,
+        "type": "string"
       }
     ]
   },
@@ -3902,6 +3907,216 @@
         "type": "object"
       }
     ]
+  },
+  {
+    "name": "voice_devices",
+    "mutates": false,
+    "fields": null
+  },
+  {
+    "name": "voice_history",
+    "mutates": false,
+    "fields": [
+      {
+        "name": "limit",
+        "required": false,
+        "type": "number"
+      }
+    ]
+  },
+  {
+    "name": "voice_model_install",
+    "mutates": true,
+    "fields": null
+  },
+  {
+    "name": "voice_model_remove",
+    "mutates": true,
+    "fields": null
+  },
+  {
+    "name": "voice_model_status",
+    "mutates": false,
+    "fields": null
+  },
+  {
+    "name": "voice_settings_get",
+    "mutates": false,
+    "fields": null
+  },
+  {
+    "name": "voice_settings_set",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "enabled",
+        "required": false,
+        "type": "boolean"
+      },
+      {
+        "name": "voice",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "seen",
+        "required": false,
+        "type": "boolean"
+      },
+      {
+        "name": "engines",
+        "required": false,
+        "type": "array"
+      },
+      {
+        "name": "kokoro_url",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "voices",
+        "required": false,
+        "type": "object"
+      },
+      {
+        "name": "speed",
+        "required": false,
+        "type": "number"
+      },
+      {
+        "name": "volume",
+        "required": false,
+        "type": "number"
+      },
+      {
+        "name": "events",
+        "required": false,
+        "type": "object"
+      },
+      {
+        "name": "reply_mode",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "quiet_hours",
+        "required": false,
+        "type": "object"
+      },
+      {
+        "name": "mute",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "stt_url",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "stt_model",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "input_device",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "output_device",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "helper",
+        "required": false,
+        "type": "boolean"
+      },
+      {
+        "name": "helper_model",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "workspaces",
+        "required": false,
+        "type": "object"
+      }
+    ]
+  },
+  {
+    "name": "voice_speak",
+    "mutates": false,
+    "fields": [
+      {
+        "name": "text",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "message_id",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "priority",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "card",
+        "required": false,
+        "type": "string"
+      }
+    ]
+  },
+  {
+    "name": "voice_status",
+    "mutates": false,
+    "fields": null
+  },
+  {
+    "name": "voice_stop",
+    "mutates": false,
+    "fields": [
+      {
+        "name": "keep_queue",
+        "required": false,
+        "type": "boolean"
+      }
+    ]
+  },
+  {
+    "name": "voice_test",
+    "mutates": false,
+    "fields": [
+      {
+        "name": "text",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "engine",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "voice",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "wait",
+        "required": false,
+        "type": "boolean"
+      }
+    ]
+  },
+  {
+    "name": "voice_voices",
+    "mutates": false,
+    "fields": null
   },
   {
     "name": "widget_pin",

@@ -1,6 +1,6 @@
 # Notices
 
-Hadron adapts code and design from three projects by the same author or under the MIT License:
+Hadron adapts code and design from these projects by the same author or under the MIT License:
 
 - **quant** (github.com/brienze1/quant), MIT, Copyright (c) 2026 Luis Brienze. Hadron's PTY session
   handling, login-shell environment capture and terminal ideas come from quant. Hadron never
@@ -9,7 +9,17 @@ Hadron adapts code and design from three projects by the same author or under th
   Hadron copies Deputy's build scripts, Wails bootstrap, SQLite store setup, design tokens, fonts
   and icon set.
 - **Notted** (same author as Hadron), the source of the Ledger design system that Deputy and
-  Hadron share.
+  Hadron share. Notted (also called Phonon) is also the source of Hadron's dictation pieces: the
+  whisper.cpp build script and cgo wrapper, the speech worker's wire format and the microphone
+  helper's resampler.
+- **sherpa-onnx** (github.com/k2-fsa/sherpa-onnx), Apache License 2.0, and **ONNX Runtime**
+  (github.com/microsoft/onnxruntime), MIT. Hadron's own voice worker (hadron-tts) runs the Kokoro
+  model through them; their dylibs ship in Hadron.app/Contents/Frameworks. The worker's model
+  loading is adapted from quant's sherpaengine. The Kokoro model (Apache License 2.0) is
+  downloaded the first time voice is turned on.
+- **whisper.cpp** (github.com/ggml-org/whisper.cpp), MIT, Copyright (c) 2023-2026 The ggml
+  authors. The speech worker links it as static libraries built by scripts/build-whisper.sh; its
+  license is copied next to them.
 
 ## quant license
 

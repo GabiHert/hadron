@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject, TextareaHTMLAttributes } from "react";
 import type { Attachment, Card, Column, ComposerTarget } from "../api";
 import { ACCEPT, filesOf, saveFiles, withAttachments } from "../attach";
 import { isCommand, unescapeSlash } from "../complete";
 import { useSuggest } from "./Suggest";
 import { Icon } from "./ui";
+import { DictateButton, useDictation } from "./Voice";
 
 /** The tallest the composer grows before it scrolls, in pixels. */
 export const COMPOSER_MAX = 140;
@@ -110,6 +111,21 @@ export function Composer({ id, label, placeholder, onSend, suggestions, onError,
   const pendingCaret = useRef<number | null>(null);
   const sending = useRef(false);
   const mounted = useRef(true);
+  // Dictated text goes in at the caret, like typing; Enter sends it.
+  const dictation = useDictation(
+    useCallback((text: string) => {
+      const el = field.current;
+      const at = el ? el.selectionStart ?? el.value.length : 0;
+      setV((cur) => {
+        const before = cur.slice(0, at);
+        const sep = before && !/\s$/.test(before) ? " " : "";
+        pendingCaret.current = at + sep.length + text.length;
+        return before + sep + text + cur.slice(at);
+      });
+      requestAnimationFrame(() => field.current?.focus());
+    }, []),
+    useCallback((msg: string) => onError?.(msg), [onError]),
+  );
   useEffect(() => () => void (mounted.current = false), []);
   // Text another part of the app asked for (the tutorial's last step), now or before this mounted.
   useEffect(() => {
@@ -313,6 +329,10 @@ export function Composer({ id, label, placeholder, onSend, suggestions, onError,
             setImeOn(false);
             syncCaret(e.currentTarget);
           }}
+          onKeyUp={(e) => {
+            // Letting go of Space or ⌥ ends ⌥Space dictation.
+            if (dictation.state.state === "recording" && (e.code === "Space" || e.key === "Alt")) void dictation.stop();
+          }}
           onPaste={(e) => {
             const list = filesOf(e.clipboardData);
             if (!list.length) return;
@@ -321,6 +341,11 @@ export function Composer({ id, label, placeholder, onSend, suggestions, onError,
           }}
           onKeyDown={(e) => {
             if (composing(e)) return;
+            if (e.altKey && e.code === "Space") {
+              e.preventDefault();
+              if (!e.repeat) void dictation.start();
+              return;
+            }
             if (suggest.onKeyDown(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -328,6 +353,7 @@ export function Composer({ id, label, placeholder, onSend, suggestions, onError,
             }
           }}
         />
+        <DictateButton d={dictation} />
         <button className="btn pri" type="button" disabled={!canSend} onClick={() => void send()}>Send</button>
       </div>
     </div>

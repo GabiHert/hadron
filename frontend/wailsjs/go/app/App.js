@@ -6,6 +6,30 @@ export function ChooseFolder(arg1) {
   return window['go']['app']['App']['ChooseFolder'](arg1);
 }
 
+export function ConversationStart(arg1, arg2, arg3) {
+  return window['go']['app']['App']['ConversationStart'](arg1, arg2, arg3);
+}
+
+export function ConversationState() {
+  return window['go']['app']['App']['ConversationState']();
+}
+
+export function ConversationStop() {
+  return window['go']['app']['App']['ConversationStop']();
+}
+
+export function DictationCancel() {
+  return window['go']['app']['App']['DictationCancel']();
+}
+
+export function DictationStart() {
+  return window['go']['app']['App']['DictationStart']();
+}
+
+export function DictationStop() {
+  return window['go']['app']['App']['DictationStop']();
+}
+
 export function Invoke(arg1, arg2) {
   return window['go']['app']['App']['Invoke'](arg1, arg2);
 }
@@ -24,4 +48,8 @@ export function PtyResize(arg1, arg2, arg3) {
 
 export function PtyWrite(arg1, arg2) {
   return window['go']['app']['App']['PtyWrite'](arg1, arg2);
+}
+
+export function VoiceDevicesWatch(arg1) {
+  return window['go']['app']['App']['VoiceDevicesWatch'](arg1);
 }

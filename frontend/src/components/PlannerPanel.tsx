@@ -1,3 +1,4 @@
+import { TalkButton, VoiceButton } from "./Voice";
 import * as api from "../api";
 import { useGlassOverlay } from "../state/useGlassOverlay";
 import type { Board } from "../state/useBoard";
@@ -9,7 +10,7 @@ import { SessionTerminal } from "./SessionTerminal";
 import { useEffect, useRef, useState } from "react";
 import { onUIRequest, whenReady } from "../commands";
 import { withChord } from "../keys";
-import { closeOnEscape } from "./ui";
+import { AnchoredMenu, closeOnEscape } from "./ui";
 import { AdoptPlanner } from "./AdoptPlanner";
 import { Icon } from "./ui";
 import { ModelOptions, useModels } from "./ModelsTab";
@@ -75,6 +76,8 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
           <button className={view === "chat" ? "on" : ""} aria-pressed={view === "chat"} title={withChord("Chat", "view.terminal")} onClick={() => setView("chat")}><Icon name="chat" size={13} />Chat</button>
           <button className={view === "terminal" ? "on" : ""} aria-pressed={view === "terminal"} title={withChord("Terminal", "view.terminal")} onClick={() => setView("terminal")}><Icon name="term" size={13} />Terminal</button>
         </div>
+        <TalkButton workspaceId={ws.id} label="the planner" />
+        <VoiceButton />
         <button className="ibtn hide-narrow" onClick={() => void actions.setFullscreen(isFull ? "" : "planner")} aria-label={isFull ? "Exit full screen" : "Full screen"} title={isFull ? "Exit full screen (Esc, or ⇧Esc in the terminal)" : withChord("Full screen", "view.full")}>
           <Icon name={isFull ? "shrink" : "expand"} />
         </button>
@@ -82,7 +85,7 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
         <div style={{ position: "relative" }}>
           <button ref={menuBtn} className="ibtn" onClick={() => setMenu(!menu)} aria-label="Planner actions" aria-expanded={menu}><Icon name="dots" size={14} /></button>
           {menu ? (
-            <div className="menu" onKeyDown={closeOnEscape(() => setMenu(false), menuBtn)}>
+            <AnchoredMenu anchor={menuBtn} label="Planner actions" onKeyDown={closeOnEscape(() => setMenu(false), menuBtn)}>
               <label>Planner model
                 <select className="in" id="planner-model" aria-label="Planner model" value={modelInfo?.planner_model ?? ""} onChange={(e) => void actions.run(() => api.planner_set_model({ workspace_id: ws.id, model: e.target.value })).then((out) => { if (out) { actions.toast(out.note); void reloadModels(); } })}>
                   <option value="">{`Use default (${modelInfo?.default_model || "Claude's own"})`}</option>
@@ -90,7 +93,7 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
                 </select>
               </label>
               <button className="btn sm" onClick={() => { setMenu(false); setAdoptOpen(true); }}>Adopt planner conversation</button>
-            </div>
+            </AnchoredMenu>
           ) : null}
         </div>
         <button className="ibtn mclose" onClick={closeMobile} aria-label="Close the planner"><Icon name="close" /></button>

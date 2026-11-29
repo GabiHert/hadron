@@ -37,13 +37,21 @@ plutil -replace CFBundleShortVersionString -string "$version" "$APP_PATH/Content
 plutil -replace CFBundleVersion -string "$version" "$APP_PATH/Contents/Info.plist"
 
 # Sign inside-out: every nested Mach-O first, then the bundle.
-ident="${SIGN_IDENTITY:--}"
+# A Developer ID (SIGN_IDENTITY) gets the hardened runtime for notarization; otherwise the local
+# "Hadron Local Signing" certificate when the keychain has it, so installed copies keep their
+# macOS grants across updates, else ad hoc.
+ident="${SIGN_IDENTITY:-}"
 opts=()
-if [ "$ident" != "-" ]; then
+if [ -n "$ident" ]; then
   opts=(--options runtime --timestamp)
   log "signing with $ident (hardened runtime)"
 else
-  log "SIGN_IDENTITY is not set: signing ad hoc; the release will not be notarized"
+  ident="$(bash scripts/signing-identity.sh)"
+  if [ "$ident" = "-" ]; then
+    log "signing ad hoc; the release will not be notarized"
+  else
+    log "signing with Hadron Local Signing; the release will not be notarized"
+  fi
 fi
 while IFS= read -r -d '' f; do
   [ "$f" = "$APP_PATH/Contents/MacOS/$APP_NAME" ] && continue
@@ -52,7 +60,7 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find "$APP_PATH/Contents" -type f \( -path '*/Frameworks/*' -o -path '*/MacOS/*' -o -path '*/Helpers/*' \) -print0)
 ent=()
-if [ "$ident" != "-" ] && [ -n "${ENTITLEMENTS:-}" ]; then ent=(--entitlements "$ENTITLEMENTS"); fi
+if [ -n "${SIGN_IDENTITY:-}" ] && [ -n "${ENTITLEMENTS:-}" ]; then ent=(--entitlements "$ENTITLEMENTS"); fi
 codesign -f -s "$ident" ${opts[@]+"${opts[@]}"} ${ent[@]+"${ent[@]}"} "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH" || die "codesign --verify failed"
 

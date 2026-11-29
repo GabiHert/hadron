@@ -115,6 +115,7 @@ button.rail.needs{border-color:color-mix(in srgb,var(--bad) 55%,var(--border))}
 .rbadge.bad{background:var(--bad)}
 .menu{position:absolute;top:30px;right:0;z-index:20;width:230px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);padding:10px;display:flex;flex-direction:column;gap:8px}
 .menu label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--fg2)}
+.menu.anchored{position:fixed;right:auto;z-index:1000;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;text-align:left}
 /* card panel */
 .cpanel{width:450px;flex:none;border-left:1px solid var(--border);background:var(--card);display:flex;flex-direction:column;min-height:0}
 .cph{padding:10px 16px 0;display:flex;flex-direction:column;gap:3px}
@@ -832,3 +833,87 @@ html,body,#root,.win{overflow:clip}
 .earlier{align-self:center;flex:none;margin:2px 0 6px}
 /* A card whose session sleeps (Hadron stopped it to save memory): quieter, not an error. */
 .pill.asleep{color:var(--fg3);border-style:dashed}
+/* Voice: the speak button on a bubble shows on hover or while it reads that message. */
+.speakbtn{display:inline-grid;place-items:center;width:18px;height:18px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--fg3);opacity:0;cursor:pointer}
+.who:hover .speakbtn,.speakbtn:focus-visible,.speakbtn.on{opacity:1}
+.speakbtn:hover{background:var(--sel);color:var(--fg)}
+.speakbtn.on{color:var(--acc)}
+.ibtn.voiceind.speaking{color:var(--acc)}
+.ibtn.voiceind.muted{color:var(--fg3)}
+@media (prefers-reduced-motion:no-preference){.ibtn.voiceind.speaking svg{animation:voicepulse 1.2s ease-in-out infinite}}
+@keyframes voicepulse{50%{opacity:.45}}
+.ibtn.dictate{position:relative}
+.ibtn.dictate.rec{color:var(--bad)}
+.ibtn.dictate.busy{color:var(--acc);opacity:.7}
+.dictlevel{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--bad);transition:transform 60ms linear}
+.dictsec{position:absolute;bottom:-12px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--fg3)}
+/* The chat header's speaker and its popover. */
+.vbtn{position:relative;display:inline-flex;align-items:center}
+.vbtn{height:30px;border-radius:6px}
+.vbtn .ibtn{height:30px;width:26px;border-radius:6px 0 0 6px}
+.vbtn .ibtn svg{display:block}
+/* One split button: hover or an open menu lights the pair together, never one half as its own capsule. */
+.vbtn:hover,.vbtn:has(.vchev[aria-expanded="true"]){background:var(--sel)}
+.vbtn .ibtn:hover,.vbtn .ibtn[aria-expanded="true"]{background:transparent}
+:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn{border-radius:99px;border:1px solid transparent}
+:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn:hover,:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn:has(.vchev[aria-expanded="true"]){background:var(--bubble);border-color:var(--glass-border);box-shadow:var(--bubble-shadow)}
+:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn .ibtn,:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn .ibtn:hover,:root:is([data-glass="on"],[data-glass="solid"]) :is(.ppanel,.cpanel) .vbtn .ibtn[aria-expanded="true"]{border-radius:0;background:transparent;border-color:transparent;box-shadow:none}
+.vbtn .ibtn{height:28px}
+.vbtn .ibtn.on{color:var(--acc)}
+.vbtn .ibtn.muted{color:var(--fg3)}
+.vbtn .ibtn.vchev{width:16px;margin-left:-2px;border-radius:0 6px 6px 0;color:var(--fg3)}
+.vmeter{display:inline-flex;align-items:center;gap:2px;height:16px}
+.vmeter i{display:block;width:3px;border-radius:2px;background:var(--acc);transition:height 60ms linear}
+@media (prefers-reduced-motion:reduce){.vmeter i{transition:none}}
+/* Placed by Popover (fixed, clamped to the panel); scrolls when taller than the room below. */
+.vpop{position:fixed;z-index:1000;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);padding:6px;display:flex;flex-direction:column;gap:0;text-align:left;font-size:13px;color:var(--fg)}
+.vpop .vlead{margin:4px 6px 8px;color:var(--fg)}
+.vpop .vrow{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;min-height:24px;padding:0 6px;border-radius:6px;font-size:13px;color:var(--fg);text-align:left}
+.vpop .vrow.end{justify-content:flex-end;padding-bottom:2px}
+.vpop label.vopt{cursor:pointer;margin:0}
+.vpop label.vopt:hover{background:var(--sel)}
+.vpop .vsec{font-size:10.5px;font-weight:600;color:var(--fg3);text-transform:uppercase;letter-spacing:.04em;margin-top:4px;border-top:1px solid var(--border);padding:6px 6px 2px}
+.vpop .vdevrow{justify-content:space-between}
+.vpop .vdevrow>span{flex:none}
+select.vdev{min-width:0;max-width:170px;text-overflow:ellipsis}
+.vpop select.vdev{flex:1;max-width:none;font-size:12.5px;padding:2px 4px;height:24px}
+.vpop .vsec:empty{margin-top:4px;padding:2px 0 0}
+.vpop .vsec:first-child,.vpop .vrow+.vsec:nth-child(2){border-top:0;margin-top:0}
+.vlist{list-style:none;margin:0;padding:0}
+.vlist li{display:flex;flex-direction:row;align-items:center;gap:6px;min-height:24px;padding:0 4px 0 6px;border-radius:6px}
+.vlist li.on{background:var(--sel)}
+.vlist li label.vopt{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;flex:1;min-width:0;font-size:13px;color:var(--fg);text-align:left}
+.vlist li label.vopt:hover{background:transparent}
+.vlist .vplay{opacity:1;margin-left:auto}
+.vring{width:12px;height:12px;flex:none;border-radius:50%;background:conic-gradient(var(--acc) var(--p,0%),var(--border) 0)}
+.vpop .vquiet{flex-wrap:wrap;row-gap:2px;padding-top:2px;padding-bottom:2px}
+.vtimes{display:inline-flex;align-items:center;gap:4px;margin-left:auto;color:var(--fg3)}
+.vtime{width:76px;padding:1px 4px}
+.vprep,.vnote{margin:4px 6px 0}
+.vpop input[type=checkbox],.vpop input[type=radio]{margin:0;width:auto;flex:none;accent-color:var(--acc)}
+
+/* Conversation: the header's talk button and the floating orb. */
+.ibtn.talkbtn.on,:root :is(.ppanel,.cpanel) .ghead .ibtn.talkbtn.on{color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,transparent)}
+.ibtn.talkbtn.busy{opacity:.6}
+.orbwrap{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);z-index:1100;display:flex;align-items:center;gap:12px;padding:10px 16px 10px 10px;border-radius:999px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);max-width:min(440px,calc(100vw - 32px));color:var(--fg)}
+.orb{--lv:0;position:relative;flex:none;width:52px;height:52px;padding:0;border:0;border-radius:50%;cursor:pointer;background:transparent;display:grid;place-items:center}
+.orb::before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--acc) 35%,white),var(--acc) 60%,color-mix(in srgb,var(--acc) 70%,black));transform:scale(calc(.72 + var(--lv) * .32));transition:transform 70ms linear;box-shadow:0 0 calc(8px + var(--lv) * 22px) color-mix(in srgb,var(--acc) 55%,transparent)}
+.orb .orbcore{position:relative;width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.85);transform:scale(calc(.8 + var(--lv) * .6));transition:transform 70ms linear}
+.orb.listening::before{animation:orbbreathe 2.4s ease-in-out infinite}
+.orb.thinking::after,.orb.transcribing::after,.orb.starting::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid transparent;border-top-color:var(--acc);border-right-color:color-mix(in srgb,var(--acc) 40%,transparent);animation:orbspin 1s linear infinite}
+.orb.ending::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--acc) calc(var(--grace,0) * 360deg),transparent 0);-webkit-mask:radial-gradient(circle,transparent calc(50% - 2px),#000 calc(50% - 1px));mask:radial-gradient(circle,transparent calc(50% - 2px),#000 calc(50% - 1px));transition:background 70ms linear}
+.orb.speaking::before{background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--ok) 35%,white),var(--acc) 55%,color-mix(in srgb,var(--acc) 60%,black))}
+.orb:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+/* The live hadron (HadronOrb) draws the orb when the canvas can; the CSS orb above is its fallback. */
+.orb .orbgl{position:absolute;left:-10px;top:-10px;width:72px;height:72px;pointer-events:none}
+.orb:has(.orbgl:not([data-orb="none"]))::before,.orb:has(.orbgl:not([data-orb="none"])) .orbcore{display:none}
+.orb:has(.orbgl:not([data-orb="none"])):is(.thinking,.transcribing)::after{display:none}
+@keyframes orbbreathe{0%,100%{filter:brightness(1)}50%{filter:brightness(1.18)}}
+@keyframes orbspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.orb::before,.orb::after,.orb .orbcore{animation:none!important;transition:none}}
+.orbtext{display:flex;flex-direction:column;gap:1px;min-width:0;font-size:12.5px;color:var(--fg2)}
+.orbtext strong{font-size:14px;color:var(--fg);font-weight:600}
+.orbtext span,.orbtext q{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbtext q{color:var(--fg3);font-style:italic}
+.orbnote{padding:2px 6px;font-size:13px}
+.orbnote.bad{color:var(--bad)}

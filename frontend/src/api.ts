@@ -1,7 +1,7 @@
 // Typed client for the action registry. Every UI mutation goes through here, and so through
 // App.Invoke. The types are hand-written to match internal/domain and internal/actions; a Vitest
 // test checks that every action in internal/actions/testdata/actions.json has a wrapper below.
-import { ChooseFolder, Invoke } from "../wailsjs/go/app/App";
+import { ChooseFolder, ConversationStart, ConversationState, ConversationStop, DictationCancel, DictationStart, DictationStop, Invoke, VoiceDevicesWatch } from "../wailsjs/go/app/App";
 import { EventsOn } from "../wailsjs/runtime/runtime";
 
 export type Role = "needs-you" | "active" | "blocked" | "done" | "backlog" | "";
@@ -462,7 +462,7 @@ export interface ChannelSummary {
 }
 export const chat_list = (a: { workspace_id?: string } = {}) => call<ChannelSummary[]>("chat_list", a);
 export const chat_read = (a: { workspace_id?: string; channel: string; since?: string; limit?: number }) => call<Message[]>("chat_read", a);
-export const chat_send = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_send", a);
+export const chat_send = (a: { workspace_id?: string; channel: string; text: string; via?: "voice" }) => call<Message>("chat_send", a);
 /** Types a /command into the channel's session terminal (a card's, or the planner's) and stores it; never relayed to the planner. */
 export const chat_command = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_command", a);
 export const chat_post = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_post", a);
@@ -863,6 +863,221 @@ export const notifications_settings_set = (a: { enabled?: boolean; events?: Part
 export const notifications_test = (a: { card?: string; sound?: NoticeSound } = {}) =>
   call<{ title: string; body: string; sent: boolean; reason?: string }>("notifications_test", a);
 export const notifications_open_system_settings = () => call<Record<string, never>>("notifications_open_system_settings", {});
+
+// Voice: Hadron speaks questions, gates, planner replies and reports. All audio plays in Go.
+export type VoiceEngineName = "kokoro" | "say";
+export type VoiceEvent = "question" | "gate" | "planner_reply" | "done" | "blocked" | "speak";
+export type VoiceReplyMode = "always" | "unfocused" | "on_press";
+export interface VoiceQuietHours {
+  enabled: boolean;
+  from: string;
+  to: string;
+}
+export interface VoiceWorkspaceSettings {
+  voice: "inherit" | "on" | "off";
+  reply_mode?: VoiceReplyMode | "";
+  voices?: Partial<Record<VoiceEngineName, string>>;
+}
+export interface VoiceSettings {
+  enabled: boolean;
+  voice: string;
+  seen?: boolean;
+  engines: VoiceEngineName[];
+  kokoro_url: string;
+  voices: Partial<Record<VoiceEngineName, string>>;
+  speed: number;
+  volume: number;
+  events: Record<VoiceEvent, boolean>;
+  reply_mode: VoiceReplyMode;
+  quiet_hours: VoiceQuietHours;
+  muted_until?: string;
+  workspaces: Record<string, VoiceWorkspaceSettings>;
+  stt_url?: string;
+  stt_model?: string;
+  /** The chosen microphone and speaker by uid; empty or missing is the system default. */
+  input_device?: string;
+  output_device?: string;
+  /** True sends every spoken turn to the planner, without the voice helper. */
+  helper_off?: boolean;
+  /** The voice helper's model: haiku (default) or sonnet. */
+  helper_model?: "" | "haiku" | "sonnet";
+}
+export interface VoiceSettingsOut {
+  settings: VoiceSettings;
+  events: VoiceEvent[];
+  reply_modes: VoiceReplyMode[];
+  engine_names: VoiceEngineName[];
+}
+export interface VoiceSpoken {
+  id: string;
+  text: string;
+  source: string;
+  card_id?: string;
+  message_id?: string;
+  engine?: string;
+  outcome: "spoken" | "stopped" | "dropped" | "failed" | "waiting";
+  error?: string;
+  started_at: string;
+}
+/** The voice:state event and the top of voice_status. */
+export interface VoiceState {
+  speaking: boolean;
+  current?: VoiceSpoken;
+  queue: number;
+  last_error?: string;
+  error_at?: string;
+}
+export interface VoiceEngineStatus {
+  name: VoiceEngineName;
+  enabled: boolean;
+  available: boolean;
+  detail?: string;
+}
+export interface VoiceStatusOut extends VoiceState {
+  waiting: VoiceSpoken[];
+  engines: VoiceEngineStatus[];
+  muted: boolean;
+  quiet_hours_now: boolean;
+  settings: VoiceSettings;
+  events: VoiceEvent[];
+  reply_modes: VoiceReplyMode[];
+  dictation: DictationStatus;
+}
+export interface VoiceModelStatus {
+  installed: boolean;
+  installing: boolean;
+  done: number;
+  total: number;
+  error?: string;
+  dir: string;
+  custom?: string;
+}
+export interface DictationStatus {
+  model: VoiceModelStatus;
+  worker_pid?: number;
+  stt_url?: string;
+}
+/** voice:dictation, while the mic is open and while it transcribes. */
+export interface DictationState {
+  state: "idle" | "recording" | "transcribing" | "error";
+  level: number;
+  seconds: number;
+  error?: string;
+}
+export interface VoiceSpeakOut {
+  id?: string;
+  position?: number;
+  queued: boolean;
+  stopped?: boolean;
+  reason?: string;
+  outcome?: "spoken" | "failed" | "stopped" | "dropped";
+  engine?: string;
+  error?: string;
+  note?: string;
+}
+export const voice_speak = (a: { text?: string; message_id?: string; priority?: "low" | "normal"; card?: string }) =>
+  call<VoiceSpeakOut>("voice_speak", a);
+export const voice_stop = (a: { keep_queue?: boolean } = {}) => call<{ stopped: boolean }>("voice_stop", a);
+export const voice_status = () => call<VoiceStatusOut>("voice_status", {});
+export const voice_settings_get = () => call<VoiceSettingsOut>("voice_settings_get", {});
+export const voice_settings_set = (a: {
+  enabled?: boolean;
+  voice?: string;
+  seen?: boolean;
+  engines?: VoiceEngineName[];
+  kokoro_url?: string;
+  voices?: Partial<Record<VoiceEngineName, string>>;
+  speed?: number;
+  volume?: number;
+  events?: Partial<Record<VoiceEvent, boolean>>;
+  reply_mode?: VoiceReplyMode;
+  quiet_hours?: VoiceQuietHours;
+  mute?: "off" | "1h" | "tomorrow";
+  workspaces?: Record<string, VoiceWorkspaceSettings | null>;
+  stt_url?: string;
+  stt_model?: string;
+  input_device?: string;
+  output_device?: string;
+  helper?: boolean;
+  helper_model?: "haiku" | "sonnet";
+}) => call<VoiceSettingsOut>("voice_settings_set", a);
+
+export interface AudioDevice {
+  uid: string;
+  name: string;
+  transport: string;
+  default: boolean;
+  headphones?: boolean;
+}
+export interface VoiceDevices {
+  inputs: AudioDevice[];
+  outputs: AudioDevice[];
+  input: string;
+  output: string;
+  input_missing?: boolean;
+  output_missing?: boolean;
+}
+export const voice_devices = () => call<VoiceDevices>("voice_devices", {});
+/** Window-only: keeps the device list current (voice:devices) while a picker is open. */
+export const voiceDevicesWatch = (on: boolean) => VoiceDevicesWatch(on);
+export function onVoiceDevices(cb: (d: VoiceDevices) => void): () => void {
+  return EventsOn("voice:devices", (d: VoiceDevices) => cb(d));
+}
+export const voice_model_status = () => call<DictationStatus>("voice_model_status", {});
+export const voice_model_install = () => call<DictationStatus>("voice_model_install", {});
+export const voice_model_remove = () => call<DictationStatus>("voice_model_remove", {});
+export function onVoiceModel(cb: (s: VoiceModelStatus) => void): () => void {
+  return EventsOn("voice:model", (s: VoiceModelStatus) => cb(s));
+}
+/**
+ * Push-to-talk. These are window-only bindings, not actions: no agent can open the microphone.
+ * dictationStop returns what was said; empty means nothing was heard.
+ */
+export const dictationStart = () => DictationStart();
+export const dictationStop = () => DictationStop();
+export const dictationCancel = () => DictationCancel();
+/** A hands-free conversation: what the orb shows. */
+export interface ConversationView {
+  /** ending is the grace window before a turn is sent: speaking again carries it on. */
+  state: "off" | "starting" | "listening" | "hearing" | "ending" | "transcribing" | "thinking" | "speaking";
+  binding?: { workspace_id: string; card_id?: string; label: string };
+  level: number;
+  /** How far the grace window has run, 0 to 1, while state is ending. */
+  grace?: number;
+  heard?: string;
+  note?: string;
+  error?: string;
+}
+/** Window-only bindings, not actions: no agent can open the microphone. */
+export const conversationStart = (workspaceId: string, cardId: string, label: string) => ConversationStart(workspaceId, cardId, label);
+export const conversationStop = () => ConversationStop();
+export const conversationState = () => ConversationState() as Promise<ConversationView>;
+export function onConversation(cb: (s: ConversationView) => void): () => void {
+  return EventsOn("voice:conversation", (s: ConversationView) => cb(s));
+}
+export function onDictation(cb: (s: DictationState) => void): () => void {
+  return EventsOn("voice:dictation", (s: DictationState) => cb(s));
+}
+export const voice_test = (a: { engine?: VoiceEngineName; voice?: string; text?: string; wait?: boolean } = {}) => call<VoiceSpeakOut>("voice_test", a);
+export interface VoiceChoice {
+  id: string;
+  name: string;
+  ready: boolean;
+  downloading?: boolean;
+  progress?: number;
+}
+export const voice_voices = () => call<{ chosen: string; voices: VoiceChoice[] }>("voice_voices", {});
+export function onVoiceLevel(cb: (level: number) => void): () => void {
+  return EventsOn("voice:level", (l: number) => cb(l));
+}
+export function onVoicePrep(cb: (s: VoiceModelStatus) => void): () => void {
+  return EventsOn("voice:prep", (s: VoiceModelStatus) => cb(s));
+}
+export const voice_history = (a: { limit?: number } = {}) => call<VoiceSpoken[]>("voice_history", a);
+/** voice:state arrives on every change of what speaks and what waits. */
+export function onVoiceState(cb: (s: VoiceState) => void): () => void {
+  return EventsOn("voice:state", (s: VoiceState) => cb(s));
+}
 /** Tells Go whether the window has the focus and which card it shows, so it does not notify about it. */
 export const ui_presence = (a: { focused: boolean; workspace_id?: string; card_id?: string }) => call<Record<string, never>>("ui_presence", a);
 

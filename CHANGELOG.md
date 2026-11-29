@@ -9,9 +9,25 @@ for its "What's new" window.
 
 ### Added
 - Every message Hadron types into a card's session now ends with a one-line reminder of where to answer: "(Hadron: reply with card_report, ask with question_ask; the user reads the card chat, not this terminal.)". Lines typed into the planner end with the channel to reply on, such as "(Hadron: reply with chat_post on channel card:ACME-508; …)". This keeps replies in the chat after a session compacts. Both lines can be edited in Settings → Harness, and a blank one turns them off. Keys, text sent without Enter, menu answers and slash commands get no footer, and it is never added twice.
+- Talk with Hadron: the waveform button in a chat header starts a hands-free conversation. Speak, pause, and Hadron sends it and reads the reply aloud, then listens again; talk over it to interrupt. A floating orb shows when it listens, thinks and speaks; tap it, press Esc or say "stop" to end.
+- The conversation orb is a live hadron: three glowing quarks in a fluid bag, joined by strands of light. It breathes while it waits, stretches and lights up with your voice, churns while Hadron thinks, and pulses with Hadron's voice. It's light on the Mac, pauses when Hadron is hidden, and holds still when Reduce motion is on.
+- When you talk with Hadron, quick questions about the board ("what's blocked?", "how is the billing card doing?") and small talk are answered in a second or two by a small, fast helper. Anything that needs work or a decision still goes to the planner in your exact words; the helper only reads and never answers a card's question for you. Turn it off or pick its model in Settings → General → Voice.
+- You can talk over Hadron to interrupt it on every Mac: with headphones it just works, and on speakers Hadron listens for a voice clearly louder than its own when the Mac can't cancel its echo. Hadron also tries harder to start echo cancellation on Macs with extra audio devices.
+- Talking with Hadron waits for you to finish your thought: a short pause no longer sends half a sentence. When what you said sounds unfinished (it ends on "and", "so" or "uh"), Hadron waits longer, and just before it sends, the orb shows "Sending…" so you can keep talking and add to the same message.
+- Hadron can speak. Turn it on with the speaker in the planner chat's header: it reads a card's question, a card waiting for your go, the planner's replies, blocked cards and finished cards (several at once become one line). It starts speaking at once with your Mac's voice, and fetches its own voices by itself the first time; there is nothing to set up.
+- The speaker's menu has everything else: a voice (Aria, Bella, Nova, Theo, Adam, George or your Mac's voice, each with a sample), what to read aloud, when (always, when Hadron isn't in front, or only when you ask), mute for an hour or until tomorrow, and quiet hours. While Hadron speaks, the speaker shows a level meter, and a click stops it.
+- Every chat message has a speak button that reads it aloud now, and stops it when pressed again.
+- When you talk with Hadron, a soft tick says your words were sent, and if the answer takes more than a few seconds Hadron says "One moment." (once), so you're never left wondering in silence.
+- When you talk with Hadron, the planner knows you are speaking and answers for the ear: a sentence or two, no lists, codes or links, and a quick "checking" line first when the answer takes work.
+- Dictation and talking send only your words: music or a song in the background, sounds such as laughter, filler like "uh", a stray dash at the start, and a phrase the speech model repeated in a loop are left out.
+- Choose the microphone and the speaker Hadron uses, in Settings → General → Voice or under Devices in the speaker's menu. Both start on System default, the list updates as you plug devices in or out, and when the one you chose isn't connected Hadron uses the system default until it's back.
+- Dictation: hold the mic button in any chat, or hold ⌥Space while typing, and what you say goes into the message for you to send. It runs on this Mac and gets ready by itself the first time. Hadron stops talking while you dictate and listens only while you hold.
 
 ### Fixed
 - The newest message in a chat no longer hides behind the message box. After a chat panel was collapsed and expanded, or folded and unfolded because the window was too narrow, Hadron stopped measuring the message box. The space it keeps under the newest line shrank to nothing, so the last lines sat under the box even when scrolled to the end.
+- The speaker button and its arrow in a chat header line up as one button, the same height as the buttons beside it.
+- The "…" menus at the top of the planner and of a card open fully inside the window instead of being cut off at the panel's edge.
+- Hadron stops asking again and again for access to your Documents folder and microphone. After this update it asks one last time, then keeps your answer across updates.
 
 ## [0.2.48] - 2026-11-28
 

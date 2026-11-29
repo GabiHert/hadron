@@ -104,6 +104,22 @@ func TestChatSendOnACardChannelTypesTheTaggedLineIntoThePlanner(t *testing.T) {
 	}
 }
 
+func TestChatSendMarksASpokenMessage(t *testing.T) {
+	h := newChatHarness(t)
+	var msg domain.Message
+	h.do("chat_send", m{"channel": "planner", "text": "What needs me right now?", "via": "voice"}, &msg)
+	h.do("chat_send", m{"channel": "card:" + h.card.ID, "text": "Is it done?", "via": "voice"}, nil)
+	h.chat.Wait()
+	got := h.planner.typed()
+	if len(got) != 2 || got[0] != "[planner · spoken] What needs me right now?" || got[1] != "[ACME-508 billing-fix · spoken] Is it done?" {
+		t.Fatalf("typed = %q", got)
+	}
+	if msg.Text != "What needs me right now?" {
+		t.Fatalf("the stored message is the user's words alone, got %q", msg.Text)
+	}
+	h.fails("chat_send", m{"channel": "planner", "text": "hi", "via": "fax"}, "must be voice")
+}
+
 func TestChatSendOnThePlannerChannelAndOrdering(t *testing.T) {
 	h := newChatHarness(t)
 	for _, text := range []string{"one", "two", "three", "four"} {
