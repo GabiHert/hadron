@@ -24,7 +24,20 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 				return voice.NewFileDuplex(ctx, f)
 			}
 			s := actions.VoiceSettings(st)
-			return voice.HelperDuplex{Bin: helperPath("hadron-mic"), Input: s.InputDevice, Output: s.OutputDevice}.Start(ctx)
+			d, err := voice.HelperDuplex{Bin: helperPath("hadron-mic"), Input: s.InputDevice, Output: s.OutputDevice}.Start(ctx)
+			if err != nil {
+				return nil, err
+			}
+			// Without echo cancellation the conversation takes turns, unless the speaker is
+			// headphones: then nothing Hadron says reaches the microphone.
+			if de, ok := d.(voice.EchoCanceller); ok && !de.EchoCancelled() {
+				if l, lerr := a.listDevices(ctx); lerr == nil {
+					if out, ok := l.Output(s.OutputDevice); ok && out.Headphones {
+						return voice.Worn(d), nil
+					}
+				}
+			}
+			return d, nil
 		},
 		Speech:  a.voice,
 		Router:  a.router,

@@ -39,26 +39,43 @@ final class Duplex {
     /// ones. "@ready echo" means Hadron may be talked over; "@ready plain" means Hadron must stop
     /// listening while it speaks (half-duplex).
     func start() {
-        do {
-            try configure(echo: true)
-            event("ready echo")
-            return
-        } catch {
-            log("no echo cancellation: \(error.localizedDescription)")
-            teardown()
+        let chosenIn = deviceArg("--input"), chosenOut = deviceArg("--output")
+        // Echo cancellation on the chosen devices (or the system's defaults) first. When the
+        // defaults fail, try once more with the default devices named outright: voice processing
+        // builds its own device pair, and some setups (virtual or USB devices beside the built-in
+        // ones) fail only when it picks the pair itself.
+        var tries = [(chosenIn, chosenOut)]
+        if chosenIn.isEmpty || chosenOut.isEmpty {
+            let pinned = (chosenIn.isEmpty ? defaultUID(input: true) : chosenIn, chosenOut.isEmpty ? defaultUID(input: false) : chosenOut)
+            if !pinned.0.isEmpty && !pinned.1.isEmpty { tries.append(pinned) }
+        }
+        for (i, pair) in tries.enumerated() {
+            if i > 0 { fresh() }
+            do {
+                try configure(echo: true, input: pair.0, output: pair.1)
+                event("ready echo")
+                return
+            } catch {
+                log("no echo cancellation\(i > 0 ? " on the default devices" : ""): \(error.localizedDescription)")
+                teardown()
+            }
         }
         // A fresh engine: one whose voice-processing unit failed to initialise does not recover.
-        engine = AVAudioEngine()
-        player = AVAudioPlayerNode()
-        do { try configure(echo: false) } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
+        fresh()
+        do { try configure(echo: false, input: chosenIn, output: chosenOut) } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
         event("ready plain")
     }
 
-    func configure(echo: Bool) throws {
+    func fresh() {
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+    }
+
+    func configure(echo: Bool, input inUID: String, output outUID: String) throws {
         let input = engine.inputNode
-        // The chosen devices first: voice processing is set up for the devices the units use.
-        useDevice(input, uid: deviceArg("--input"), what: "microphone")
-        useDevice(engine.outputNode, uid: deviceArg("--output"), what: "speaker")
+        // The devices first: voice processing is set up for the devices the units use.
+        useDevice(input, uid: inUID, what: "microphone")
+        useDevice(engine.outputNode, uid: outUID, what: "speaker")
         if echo {
             try input.setVoiceProcessingEnabled(true)
             // Voice processing ducks other apps' audio by default; keep that to the minimum.

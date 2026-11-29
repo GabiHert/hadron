@@ -32,6 +32,14 @@ type EchoCanceller interface {
 	EchoCancelled() bool
 }
 
+// Worn marks a Duplex whose speaker is headphones: the microphone cannot hear what plays, so the
+// user may talk over Hadron even when the helper runs without echo cancellation.
+func Worn(d Duplex) Duplex { return worn{d} }
+
+type worn struct{ Duplex }
+
+func (worn) EchoCancelled() bool { return true }
+
 // echoCancelled says whether d removes its own speech from the microphone; a Duplex that does
 // not say is taken to.
 func echoCancelled(d Duplex) bool {

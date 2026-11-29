@@ -105,6 +105,12 @@ func printDevices() {
     FileHandle.standardOutput.write(Data("\n".utf8))
 }
 
+/// The UID of the system's default microphone (input) or speaker; empty when there is none.
+func defaultUID(input: Bool) -> String {
+    let id = defaultDevice(input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice)
+    return id == 0 ? "" : string(id, kAudioDevicePropertyDeviceUID)
+}
+
 /// The device with this UID, or nil when it is not connected.
 func deviceID(uid: String) -> AudioDeviceID? {
     deviceIDs().first { string($0, kAudioDevicePropertyDeviceUID) == uid }

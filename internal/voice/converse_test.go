@@ -447,3 +447,12 @@ func TestAQuickReplyGetsNoHoldingLine(t *testing.T) {
 		t.Fatalf("a quick reply got a holding line: %d sounds", n)
 	}
 }
+
+func TestHeadphonesLetTheUserTalkOverHadronWithoutEchoCancellation(t *testing.T) {
+	if !echoCancelled(Worn(&plainDuplex{})) {
+		t.Fatal("a worn speaker cannot be heard by the microphone")
+	}
+	if echoCancelled(&plainDuplex{}) {
+		t.Fatal("speakers without echo cancellation take turns")
+	}
+}

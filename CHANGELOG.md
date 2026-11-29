@@ -9,6 +9,7 @@ for its "What's new" window.
 
 ### Added
 - Talk with Hadron: the waveform button in a chat header starts a hands-free conversation. Speak, pause, and Hadron sends it and reads the reply aloud, then listens again; talk over it to interrupt. A floating orb shows when it listens, thinks and speaks; tap it, press Esc or say "stop" to end.
+- With headphones on, you can talk over Hadron to interrupt it even on a Mac where it otherwise waits for its turn, and Hadron tries harder to start its echo cancellation on Macs with extra audio devices.
 - Talking with Hadron waits for you to finish your thought: a short pause no longer sends half a sentence. When what you said sounds unfinished (it ends on "and", "so" or "uh"), Hadron waits longer, and just before it sends, the orb shows "Sending…" so you can keep talking and add to the same message.
 - Hadron can speak. Turn it on with the speaker in the planner chat's header: it reads a card's question, a card waiting for your go, the planner's replies, blocked cards and finished cards (several at once become one line). It starts speaking at once with your Mac's voice, and fetches its own voices by itself the first time; there is nothing to set up.
 - The speaker's menu has everything else: a voice (Aria, Bella, Nova, Theo, Adam, George or your Mac's voice, each with a sample), what to read aloud, when (always, when Hadron isn't in front, or only when you ask), mute for an hour or until tomorrow, and quiet hours. While Hadron speaks, the speaker shows a level meter, and a click stops it.
