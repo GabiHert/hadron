@@ -77,6 +77,15 @@ private func worn(_ id: AudioDeviceID, transport: String, name: String) -> Bool 
     return false
 }
 
+/// The system's default output, or 0.
+func defaultOutputID() -> AudioDeviceID { defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) }
+
+/// Whether this output is worn (headphones or Bluetooth); false for 0.
+func isWorn(_ id: AudioDeviceID) -> Bool {
+    if id == 0 { return false }
+    return worn(id, transport: transportName(uint32(id, prop(kAudioDevicePropertyTransportType)) ?? 0), name: string(id, kAudioObjectPropertyName))
+}
+
 func deviceList() -> [String: Any] {
     let defIn = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
     let defOut = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)

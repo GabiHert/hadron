@@ -24,18 +24,23 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 				return voice.NewFileDuplex(ctx, f)
 			}
 			s := actions.VoiceSettings(st)
-			d, err := voice.HelperDuplex{Bin: helperPath("hadron-mic"), Input: s.InputDevice, Output: s.OutputDevice}.Start(ctx)
+			// Headphones need no echo cancellation: nothing Hadron says reaches the microphone,
+			// so voice processing is skipped (it fails on some Bluetooth setups, and puts
+			// Bluetooth headphones in call mode).
+			worn := false
+			if l, lerr := a.listDevices(ctx); lerr == nil {
+				if out, ok := l.Output(s.OutputDevice); ok && out.Headphones {
+					worn = true
+				}
+			}
+			d, err := voice.HelperDuplex{Bin: helperPath("hadron-mic"), Input: s.InputDevice, Output: s.OutputDevice, Plain: worn}.Start(ctx)
 			if err != nil {
 				return nil, err
 			}
 			// Without echo cancellation the conversation takes turns, unless the speaker is
-			// headphones: then nothing Hadron says reaches the microphone.
-			if de, ok := d.(voice.EchoCanceller); ok && !de.EchoCancelled() {
-				if l, lerr := a.listDevices(ctx); lerr == nil {
-					if out, ok := l.Output(s.OutputDevice); ok && out.Headphones {
-						return voice.Worn(d), nil
-					}
-				}
+			// headphones.
+			if worn {
+				return voice.Worn(d), nil
 			}
 			return d, nil
 		},

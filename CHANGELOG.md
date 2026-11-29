@@ -7,6 +7,9 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Fixed
+- Talking with Hadron works again with Bluetooth headphones such as AirPods and with virtual audio devices. It no longer stops at once with "no echo cancellation … error -10875". With headphones, Hadron no longer uses echo cancellation (nothing it says reaches the mic), so they also stay out of call mode. When echo cancellation can't start, Hadron quietly takes turns instead.
+
 ### Changed
 - The talk orb always shows who you're talking to, "Planner" or the card's name, even while it waits for you. Opening a card doesn't move the conversation; the waveform in a card's header switches to that card, and the orb says "Now talking to billing-fix" for a moment.
 - After you switch a conversation between the planner and a card, the quick-answer helper still remembers what you said earlier, so "as I said before" works. On a card it also knows the card's title, column and stage.

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -59,6 +60,9 @@ type HelperDuplex struct {
 	Input, Output string
 	// Ready bounds the wait for the microphone to open, the macOS permission prompt included.
 	Ready time.Duration
+	// Plain skips Apple's voice processing (echo cancellation): for headphones, where nothing
+	// Hadron plays reaches the microphone, and as the fallback when voice processing fails.
+	Plain bool
 }
 
 func (m HelperDuplex) args() []string {
@@ -69,36 +73,56 @@ func (m HelperDuplex) args() []string {
 	if m.Output != "" {
 		args = append(args, "--output", m.Output)
 	}
+	if m.Plain {
+		args = append(args, "--plain")
+	}
 	return args
 }
 
-// Start opens the microphone and the speaker; it returns once both run.
+// Start opens the microphone and the speaker; it returns once both run. When the helper dies
+// before it is ready (voice processing fails, or crashes, on some device setups), it starts once
+// more without voice processing; the user only ever sees why the microphone could not open.
 func (m HelperDuplex) Start(ctx context.Context) (Duplex, error) {
+	d, err, early := m.start(ctx)
+	if err == nil || !early || m.Plain || ctx.Err() != nil || errors.Is(err, ErrMicDenied) || errors.Is(err, errNoMicrophone) {
+		return d, err
+	}
+	plain := m
+	plain.Plain = true
+	d, err, _ = plain.start(ctx)
+	return d, err
+}
+
+// errNoMicrophone is the helper's exit code 4.
+var errNoMicrophone = errors.New("no microphone is connected")
+
+// start runs the helper once; early is true when it exited before it was ready.
+func (m HelperDuplex) start(ctx context.Context) (Duplex, error, bool) {
 	if _, err := os.Stat(m.Bin); err != nil {
-		return nil, fmt.Errorf("the microphone helper is missing (%s)", m.Bin)
+		return nil, fmt.Errorf("the microphone helper is missing (%s)", m.Bin), false
 	}
 	perm, err := HelperMic{Bin: m.Bin}.Permission(ctx)
 	if err != nil {
-		return nil, err
+		return nil, err, false
 	}
 	if perm == "denied" || perm == "restricted" {
-		return nil, ErrMicDenied
+		return nil, ErrMicDenied, false
 	}
 	cmd := exec.Command(m.Bin, m.args()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return nil, err, false
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, err, false
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return nil, err
+		return nil, err, false
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("could not start the microphone helper: %w", err)
+		return nil, fmt.Errorf("could not start the microphone helper: %w", err), false
 	}
 	d := &helperDuplex{cmd: cmd, stdin: stdin, stdout: stdout, waiters: map[uint32]chan struct{}{}, ready: make(chan struct{}), exited: make(chan struct{})}
 	go d.events(stderr)
@@ -119,15 +143,15 @@ func (m HelperDuplex) Start(ctx context.Context) (Duplex, error) {
 	}
 	select {
 	case <-d.ready:
-		return d, nil
+		return d, nil, false
 	case <-d.exited:
-		return nil, d.exitError()
+		return nil, d.exitError(), true
 	case <-time.After(wait):
 		_ = d.Close()
-		return nil, errors.New("the microphone did not open")
+		return nil, errors.New("the microphone did not open"), false
 	case <-ctx.Done():
 		_ = d.Close()
-		return nil, ctx.Err()
+		return nil, ctx.Err(), false
 	}
 }
 
@@ -172,6 +196,8 @@ func (d *helperDuplex) events(r io.Reader) {
 				delete(d.waiters, uint32(n))
 			}
 			d.mu.Unlock()
+		case strings.Contains(line, "no echo cancellation"):
+			// Voice processing failed and the helper falls back: a note, never an error to show.
 		default:
 			d.mu.Lock()
 			d.log = append(d.log, strings.TrimPrefix(line, "hadron-mic: "))
@@ -192,7 +218,14 @@ func (d *helperDuplex) exitError() error {
 		case 2:
 			return ErrMicDenied
 		case 4:
-			return errors.New("no microphone is connected")
+			return errNoMicrophone
+		}
+	}
+	// A crash in Apple's audio code says nothing about permission, and the last log line is
+	// only a warning before it.
+	if errors.As(d.waitErr, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && (ws.Signal() == syscall.SIGSEGV || ws.Signal() == syscall.SIGBUS) {
+			return errors.New("the microphone helper stopped unexpectedly")
 		}
 	}
 	if len(d.log) > 0 {
