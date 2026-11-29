@@ -7,6 +7,8 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+## [0.2.50] - 2026-11-29
+
 ### Fixed
 - Talking with Hadron works again with Bluetooth headphones such as AirPods and with virtual audio devices. It no longer stops at once with "no echo cancellation … error -10875". With headphones, Hadron no longer uses echo cancellation (nothing it says reaches the mic), so they also stay out of call mode. When echo cancellation can't start, Hadron quietly takes turns instead.
 
