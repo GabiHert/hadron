@@ -535,7 +535,7 @@ func registerVoice(r *Registry) {
 }
 
 func registerVoiceModels(r *Registry) {
-	Register(r, Spec{Name: "voice_model_status", Description: "Whether the speech model for dictation is installed (about 190 MB, whisper small.en), how a download goes, a model file chosen instead, and the speech worker's process while it runs."},
+	Register(r, Spec{Name: "voice_model_status", Description: "The listening model (speech to text: whisper small.en, about 190 MB, plus a small voice-activity model): state ready, downloading, failed or missing; percent; on a failure a plain error, the underlying detail and the host it came from; each file's size against its pin and whether its sha256 was verified; a model file chosen instead; and the speech worker's process while it runs. Downloads are checked against pinned sizes and sha256, retried three times and resumed; a damaged file is deleted, never used."},
 		func(ctx context.Context, c *Call, in struct{}) (DictationStatus, error) {
 			return dictationStatus(c, VoiceSettings(c.Store)), nil
 		})

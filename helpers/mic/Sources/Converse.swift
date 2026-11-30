@@ -27,6 +27,8 @@ final class Duplex {
     /// still deliver property changes on a queue after a failed start, and a released engine
     /// there crashes the helper (EXC_BAD_ACCESS in AVAudioIOUnit::IOUnitPropertyListener).
     var spent: [(AVAudioEngine, AVAudioPlayerNode)] = []
+    /// The microphone's own engine in plain mode; with voice processing it is `engine`.
+    var inEngine: AVAudioEngine?
 
     func event(_ s: String) {
         lock.lock()
@@ -77,9 +79,35 @@ final class Duplex {
         startPlain(input: chosenIn, output: chosenOut)
     }
 
+    /// Without voice processing the microphone and the speaker get an engine each: a failing
+    /// speaker, or the two at different sample rates, then cannot stop the microphone, and the
+    /// microphone falls back to the next one that starts.
     func startPlain(input: String, output: String) {
-        do { try configure(echo: false, input: input, output: output) } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
-        event("ready plain")
+        spent.append((engine, player))
+        inEngine = openInput(chosen: input, bufferSize: 1024, event: event, log: log) { buffer in
+            let samples = self.resampler.convert(buffer)
+            if samples.isEmpty { return }
+            samples.withUnsafeBufferPointer { p in self.out.write(Data(buffer: p)) }
+        }
+        for uid in output.isEmpty ? [""] : [output, ""] {
+            let e = AVAudioEngine(), p = AVAudioPlayerNode()
+            useDevice(e.outputNode, uid: uid, what: "speaker")
+            e.attach(p)
+            e.connect(p, to: e.mainMixerNode, format: playFormat)
+            e.prepare()
+            do {
+                try e.start()
+                p.play()
+                engine = e
+                player = p
+                event("ready plain")
+                return
+            } catch {
+                log("could not start the speaker \(deviceName(uid: uid)): \(error.localizedDescription)")
+                spent.append((e, p))
+            }
+        }
+        fail("could not start the speaker \(deviceName(uid: output))", 1)
     }
 
     func fresh() {
@@ -145,7 +173,12 @@ final class Duplex {
 
     func quit() -> Never {
         player.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        if let e = inEngine {
+            e.inputNode.removeTap(onBus: 0)
+            e.stop()
+        } else {
+            engine.inputNode.removeTap(onBus: 0)
+        }
         engine.stop()
         exit(0)
     }

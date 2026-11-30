@@ -91,6 +91,10 @@ func (p *dictationParts) configure(s voice.Settings) {
 // DictationStart opens the microphone for push-to-talk. Only the window calls it, from the
 // dictation key or the mic button; it is not an action, so no agent can open the mic.
 func (a *App) DictationStart() error {
+	if err := a.listenReady(); err != nil {
+		return err
+	}
+	a.MicTestStop()
 	a.talk.Stop("")
 	return a.dict.dict.Start()
 }

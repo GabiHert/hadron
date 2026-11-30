@@ -119,3 +119,28 @@ func TestHelperTurnOnACardKnowsTheCardAndTheEarlierTurns(t *testing.T) {
 		t.Errorf("this turn is listed as an earlier one too:\n%s", turn)
 	}
 }
+
+// Hadron does not open the microphone for a conversation or dictation when its chosen
+// listening model is missing: it says so instead of listening with nothing to understand it.
+func TestListeningNeedsAModel(t *testing.T) {
+	a := newTestApp(t)
+	missing := t.TempDir() + "/nope.bin"
+	if _, err := a.Invoke("voice_settings_set", `{"stt_model":"`+missing+`"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.listenReady(); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("listenReady = %v; want the missing model", err)
+	}
+	if err := a.DictationStart(); err == nil {
+		t.Fatal("dictation started without its model")
+	}
+	if err := a.ConversationStart("w1", "", "the planner"); err == nil {
+		t.Fatal("a conversation started without its model")
+	}
+	if _, err := a.Invoke("voice_settings_set", `{"stt_url":"http://127.0.0.1:2022/inference"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.listenReady(); err != nil {
+		t.Fatalf("with a speech server, listenReady = %v", err)
+	}
+}

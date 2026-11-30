@@ -7,6 +7,13 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Fixed
+- Talking with Hadron and dictation start on Macs where the microphone failed with "could not start the microphone … error -10875", such as Macs with virtual audio drivers from meeting or remote-desktop apps. If the chosen microphone won't start, Hadron uses the built-in one (then any other), and when none starts the message names the microphone that failed.
+- Hadron no longer opens the microphone with nothing to understand you. When its listening model is missing, still downloading or damaged, the orb shows the download's progress instead, or "Couldn't download the listening model" with the reason (for example, the network blocks the host) and Try again. Downloads are checked against a pinned size and checksum, retried and resumed; a damaged file is deleted, never used.
+
+### Added
+- The speaker menu shows the listening model's status (ready, downloading 45%, or what went wrong), and Devices has a microphone test with a live input level. While you talk with Hadron, the orb says "No sound from the microphone" after five seconds of pure silence.
+
 ## [0.2.50] - 2026-11-29
 
 ### Fixed

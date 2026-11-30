@@ -34,6 +34,14 @@ export function Invoke(arg1, arg2) {
   return window['go']['app']['App']['Invoke'](arg1, arg2);
 }
 
+export function MicTest() {
+  return window['go']['app']['App']['MicTest']();
+}
+
+export function MicTestStop() {
+  return window['go']['app']['App']['MicTestStop']();
+}
+
 export function PtyAttach(arg1) {
   return window['go']['app']['App']['PtyAttach'](arg1);
 }

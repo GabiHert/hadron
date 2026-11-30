@@ -52,6 +52,8 @@ func newTestApp(t *testing.T) *App {
 var ptyBridge = map[string]bool{"PtyAttach": true, "PtyDetach": true, "PtyWrite": true, "PtyResize": true, "ChooseFolder": true,
 	"DictationStart": true, "DictationStop": true, "DictationCancel": true,
 	"ConversationStart": true, "ConversationStop": true, "ConversationState": true,
+	// The speaker menu's microphone test: window-only for the same reason.
+	"MicTest": true, "MicTestStop": true,
 	// Keeps the device pickers' list current; voice_devices is the action for the list itself.
 	"VoiceDevicesWatch": true}
 

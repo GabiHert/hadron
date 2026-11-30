@@ -1,7 +1,7 @@
 // Typed client for the action registry. Every UI mutation goes through here, and so through
 // App.Invoke. The types are hand-written to match internal/domain and internal/actions; a Vitest
 // test checks that every action in internal/actions/testdata/actions.json has a wrapper below.
-import { ChooseFolder, ConversationStart, ConversationState, ConversationStop, DictationCancel, DictationStart, DictationStop, Invoke, VoiceDevicesWatch } from "../wailsjs/go/app/App";
+import { ChooseFolder, ConversationStart, ConversationState, ConversationStop, DictationCancel, DictationStart, DictationStop, Invoke, MicTest, MicTestStop, VoiceDevicesWatch } from "../wailsjs/go/app/App";
 import { EventsOn } from "../wailsjs/runtime/runtime";
 
 export type Role = "needs-you" | "active" | "blocked" | "done" | "backlog" | "";
@@ -943,7 +943,22 @@ export interface VoiceStatusOut extends VoiceState {
   reply_modes: VoiceReplyMode[];
   dictation: DictationStatus;
 }
+export interface VoiceModelFile {
+  name: string;
+  path: string;
+  size: number;
+  want: number;
+  verified: boolean;
+}
 export interface VoiceModelStatus {
+  /** ready, downloading, failed or missing (absent on Hadron's own voice download). */
+  state?: "ready" | "downloading" | "failed" | "missing";
+  percent?: number;
+  /** The underlying error and the server it came from, for diagnosis. */
+  detail?: string;
+  host?: string;
+  attempts?: number;
+  files?: VoiceModelFile[];
   installed: boolean;
   installing: boolean;
   done: number;
@@ -1052,6 +1067,19 @@ export interface ConversationView {
 export const conversationStart = (workspaceId: string, cardId: string, label: string) => ConversationStart(workspaceId, cardId, label);
 export const conversationStop = () => ConversationStop();
 export const conversationState = () => ConversationState() as Promise<ConversationView>;
+/** The speaker menu's microphone test: a few seconds of the chosen microphone's level. */
+export interface MicLevel {
+  level: number;
+  peak: number;
+  sound: boolean;
+  done: boolean;
+  error?: string;
+}
+export const micTest = () => MicTest();
+export const micTestStop = () => MicTestStop();
+export function onMicLevel(cb: (l: MicLevel) => void): () => void {
+  return EventsOn("voice:miclevel", (l: MicLevel) => cb(l));
+}
 export function onConversation(cb: (s: ConversationView) => void): () => void {
   return EventsOn("voice:conversation", (s: ConversationView) => cb(s));
 }

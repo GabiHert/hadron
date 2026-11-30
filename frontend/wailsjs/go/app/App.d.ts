@@ -18,6 +18,10 @@ export function DictationStop():Promise<string>;
 
 export function Invoke(arg1:string,arg2:string):Promise<string>;
 
+export function MicTest():Promise<void>;
+
+export function MicTestStop():Promise<void>;
+
 export function PtyAttach(arg1:string):Promise<string>;
 
 export function PtyDetach(arg1:string):Promise<void>;

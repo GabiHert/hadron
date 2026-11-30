@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"io"
@@ -501,4 +502,53 @@ func TestOnSpeakersTheUserCanStillTalkOverHadron(t *testing.T) {
 	c.notePlayLevel(0)
 	feed(0.002, 60)
 	waitFor(t, "the user's words", func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
+}
+
+// A microphone that gives pure silence while Hadron listens is told on the orb, and the note
+// goes away once sound arrives.
+func TestPureSilenceSaysNoSoundFromTheMicrophone(t *testing.T) {
+	pr, pw := io.Pipe()
+	d := &fakeDuplex{r: pr, closed: make(chan struct{})}
+	c := &Conversation{
+		Open:         func(ctx context.Context) (Duplex, error) { return d, nil },
+		Transcribers: func() []Transcriber { return nil },
+		Send:         func(Binding, string) error { return nil },
+		SilentAfter:  150 * time.Millisecond,
+	}
+	if err := c.Start(Binding{WorkspaceID: "w1", Label: "the planner"}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop("")
+	stop := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_, _ = pw.Write(frames(0, 5))
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	}()
+	waitFor(t, "the no-sound note", func() bool { return c.State().Note == NoSoundNote })
+	close(stop)
+	_, _ = pw.Write(frames(0.001, 5))
+	waitFor(t, "the note to clear", func() bool { return c.State().Note == "" })
+}
+
+// The microphone check tells a working microphone from one that gives pure silence.
+func TestMeterMicTellsSoundFromSilence(t *testing.T) {
+	run := func(amp float64) MicLevel {
+		var last MicLevel
+		r := bytes.NewReader(frames(amp, 20))
+		MeterMic(context.Background(), r, func(l MicLevel) { last = l })
+		return last
+	}
+	if l := run(0); !l.Done || l.Sound || l.Peak != 0 {
+		t.Fatalf("silence = %+v; want done, no sound", l)
+	}
+	if l := run(0.05); !l.Done || !l.Sound || l.Peak < 0.3 {
+		t.Fatalf("a voice = %+v; want sound with a peak", l)
+	}
 }

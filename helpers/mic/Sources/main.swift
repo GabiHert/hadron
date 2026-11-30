@@ -65,14 +65,11 @@ default:
 
 guard allowed() else { fail("microphone permission is denied", 2) }
 
-let engine = AVAudioEngine()
-let input = engine.inputNode
-useDevice(input, uid: deviceArg("--input"), what: "microphone")
-let format = input.outputFormat(forBus: 0)
-if format.sampleRate == 0 || format.channelCount == 0 { fail("no microphone is available", 4) }
 let resampler = Resampler()
 let out = FileHandle.standardOutput
-input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in
+let engine = openInput(chosen: deviceArg("--input"), bufferSize: 2048,
+                       event: { FileHandle.standardError.write(Data("@\($0)\n".utf8)) },
+                       log: { FileHandle.standardError.write(Data("hadron-mic: \($0)\n".utf8)) }) { buffer in
     let samples = resampler.convert(buffer)
     if samples.isEmpty { return }
     samples.withUnsafeBufferPointer { p in
@@ -80,11 +77,9 @@ input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in
         out.write(Data(buffer: p))
     }
 }
-engine.prepare()
-do { try engine.start() } catch { fail("could not start the microphone: \(error.localizedDescription)", 1) }
 
 func stop() -> Never {
-    input.removeTap(onBus: 0)
+    engine.inputNode.removeTap(onBus: 0)
     engine.stop()
     exit(0)
 }

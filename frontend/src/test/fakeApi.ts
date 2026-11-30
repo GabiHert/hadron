@@ -2,7 +2,7 @@
 // like the backend enough for the UI to react (rename, move, delete...), so tests can assert both
 // the calls made and what the user then sees.
 import { vi } from "vitest";
-import type { ConversationView, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
+import type { ConversationView, MicLevel, VoiceModelStatus, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
 
 export interface Fixture {
   workspaces: Workspace[];
@@ -900,7 +900,16 @@ const fns = {
   voice_model_status: vi.fn(async () => clone(state.dictation)),
   voice_model_install: vi.fn(async () => { state.dictation.model.installing = true; return clone(state.dictation); }),
   voice_model_remove: vi.fn(async () => { state.dictation.model.installed = false; return clone(state.dictation); }),
-  onVoiceModel: vi.fn(() => () => {}),
+  onVoiceModel: vi.fn((cb: (s: VoiceModelStatus) => void) => {
+    models.add(cb);
+    return () => void models.delete(cb);
+  }),
+  micTest: vi.fn(async () => {}),
+  micTestStop: vi.fn(async () => {}),
+  onMicLevel: vi.fn((cb: (l: MicLevel) => void) => {
+    micLevels.add(cb);
+    return () => void micLevels.delete(cb);
+  }),
   voice_devices: vi.fn(async () => ({ ...clone(state.devices), input: state.voice.input_device ?? "", output: state.voice.output_device ?? "" })),
   voiceDevicesWatch: vi.fn(async (_on: boolean) => {}),
   onVoiceDevices: vi.fn((cb: (d: VoiceDevices) => void) => {
@@ -938,6 +947,17 @@ export const mocks = fns;
 /** Listeners of voice:state; fireVoiceState plays one. */
 const voiceState = new Set<(s: VoiceState) => void>();
 const conversation = new Set<(s: ConversationView) => void>();
+const models = new Set<(s: VoiceModelStatus) => void>();
+const micLevels = new Set<(l: MicLevel) => void>();
+/** Pushes the listening model's status, as Go's voice:model event does. */
+export function fireVoiceModel(s: VoiceModelStatus) {
+  state.dictation.model = s;
+  for (const cb of [...models]) cb(s);
+}
+/** Pushes a microphone test reading, as Go's voice:miclevel event does. */
+export function fireMicLevel(l: MicLevel) {
+  for (const cb of [...micLevels]) cb(l);
+}
 const devices = new Set<(d: VoiceDevices) => void>();
 /** Pushes a new device list, as Go's voice:devices event does when a device is plugged in. */
 export function fireDevices(d: VoiceDevices) {

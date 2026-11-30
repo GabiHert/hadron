@@ -53,7 +53,13 @@ type Conversation struct {
 	HoldAfter time.Duration
 	OnState   func(ConversationState)
 	// Idle ends a conversation with no speech and no reply for this long (default 5 minutes).
-	Idle     time.Duration
+	Idle time.Duration
+	// SilentAfter is how long the microphone may give pure silence (or nothing) while Hadron
+	// listens before the orb says so (default 5 s).
+	SilentAfter time.Duration
+	// Log gets one line when a conversation ends: how loud the microphone ever was, so "it
+	// never hears me" can be told from the log (a peak of 0 is a microphone giving silence).
+	Log      func(msg string, kv ...any)
 	Language string
 	Now      func() time.Time
 
@@ -127,6 +133,15 @@ func (c *Conversation) noteAnswer(said, answer string) {
 		}
 	}
 }
+
+// NoSoundNote is what the orb says when the microphone gives pure silence while Hadron listens:
+// a muted or wrong input, or a microphone macOS gives Hadron no sound from.
+const NoSoundNote = "No sound from the microphone. Pick another in the speaker menu, or check System Settings → Privacy & Security → Microphone."
+
+// micSilentRMS is below any real microphone's noise floor: only digital silence is quieter.
+const micSilentRMS = 0.00005
+
+const defaultSilentAfter = 5 * time.Second
 
 // defaultHelperTimeout is how long a turn waits for the helper's decision.
 const defaultHelperTimeout = 4 * time.Second
@@ -691,11 +706,39 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 	var dtLoud, learnN int
 	var recent [][]byte
 	lastEmit, lastState := time.Time{}, ""
+	// The microphone's last real sound: pure silence for SilentAfter while listening is told.
+	silentAfter := c.SilentAfter
+	if silentAfter <= 0 {
+		silentAfter = defaultSilentAfter
+	}
+	lastSound, noSound := c.now(), false
+	var peakRMS float64
+	var nFrames, soundFrames int
+	began := c.now()
+	defer func() {
+		if c.Log != nil {
+			c.Log("conversation microphone", "echo_cancelled", echo, "frames", nFrames, "sound_seconds",
+				float64(soundFrames)*frameDur.Seconds(), "peak_rms", math.Round(peakRMS*1e5)/1e5,
+				"seconds", math.Round(c.now().Sub(began).Seconds()))
+		}
+	}()
+	tick := time.NewTicker(min(time.Second, silentAfter/4))
+	defer tick.Stop()
 	for {
 		var f []byte
 		select {
 		case <-ctx.Done():
 			return
+		case <-tick.C:
+			if !noSound && c.now().Sub(lastSound) >= silentAfter && c.State().State == "listening" {
+				noSound = true
+				c.set(func(s *ConversationState) {
+					if s.Note == "" {
+						s.Note = NoSoundNote
+					}
+				})
+			}
+			continue
 		case r := <-results:
 			pending--
 			c.handle(ctx, r.text, r.err, &misses)
@@ -733,6 +776,20 @@ func (c *Conversation) loop(ctx context.Context, d Duplex, done chan struct{}) {
 		}
 		wasSpeaking = talking || own
 		rms := RMS(f)
+		nFrames++
+		peakRMS = max(peakRMS, rms)
+		if rms > micSilentRMS {
+			soundFrames++
+			lastSound = now
+			if noSound {
+				noSound = false
+				c.set(func(s *ConversationState) {
+					if s.Note == NoSoundNote {
+						s.Note = ""
+					}
+				})
+			}
+		}
 		userMay := c.Interrupt == nil || c.Interrupt()
 		interrupt := echo && userMay
 		barged := false
