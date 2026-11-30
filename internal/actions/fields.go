@@ -47,7 +47,7 @@ type CardFieldsOut struct {
 // CardFieldSetIn is the input of card_field_set.
 type CardFieldSetIn struct {
 	Card  string `json:"card,omitempty" jsonschema:"the card: id, nickname or key; a session may leave it out for its own card"`
-	Path  string `json:"path" jsonschema:"the field: card.assignee, card.stage, card.key, card.nick, card.column, custom.<name> or <integration>.<field>; field_schema_get lists them"`
+	Path  string `json:"path" jsonschema:"the field: card.assignee, card.stage, card.priority, card.key, card.nick, card.column, custom.<name> or <integration>.<field>; field_schema_get lists them"`
 	Value any    `json:"value" jsonschema:"the new value: a string, number or true/false matching the field's type; an empty string clears it"`
 }
 
@@ -140,7 +140,7 @@ func registerFields(r *Registry) {
 			return CardFieldsOut{CardID: card.ID, Fields: fields.Flat(vars)}, nil
 		})
 
-	Register(r, Spec{Name: "card_field_set", Description: "Set one field of a card. A card session may set only its own card's card.stage, custom.* fields and linked-item fields. Native fields (card.assignee, card.stage, card.key, card.nick, card.column) and custom.* fields are written here; a field of a linked integration is written through the integration. Rules that watch the field run afterwards.",
+	Register(r, Spec{Name: "card_field_set", Description: "Set one field of a card. A card session may set only its own card's card.stage, custom.* fields and linked-item fields. Native fields (card.assignee, card.stage, card.priority, card.key, card.nick, card.column) and custom.* fields are written here; card.priority is high, normal or low; a field of a linked integration is written through the integration. Rules that watch the field run afterwards.",
 		Mutates: true, Entities: []string{"cards"}},
 		func(ctx context.Context, c *Call, in CardFieldSetIn) (CardFieldSetOut, error) {
 			if c.Actor.Kind == KindSession && in.Card == "" {
@@ -161,7 +161,11 @@ func registerFields(r *Registry) {
 					return CardFieldSetOut{}, fmt.Errorf("a session may set card.stage, custom.* and the fields of its own linked items, not %s. The planner or the user changes that", in.Path)
 				}
 			}
-			return setField(ctx, c, card, in.Path, in.Value)
+			out, err := setField(ctx, c, card, in.Path, in.Value)
+			if err == nil && in.Path == "card.priority" {
+				announcePriority(c, out.Card, fmt.Sprint(out.Old))
+			}
+			return out, err
 		})
 
 	Register(r, Spec{Name: "card_chips", Description: "For every card of a workspace, the values of the fields that are set to show as chips on the card face (custom fields and integration fields with card_chip on, such as jira.status). Cards with nothing to show are left out."},

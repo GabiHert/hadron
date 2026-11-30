@@ -212,7 +212,7 @@ export function zoneCycle(collapsed: { planner?: boolean; card?: boolean } = {},
 
 // ---- UI events: what a handler asks a panel to do with its own state ----
 
-export type UIRequest = { do: "card.edit" } | { do: "card.chat" } | { do: "card.model" } | { do: "planner.model" } | { do: "planner.adopt" } | { do: "workspace.rename"; id: string } | { do: "workspace.delete"; id: string };
+export type UIRequest = { do: "memory.open" } | { do: "card.edit" } | { do: "card.chat" } | { do: "card.model" } | { do: "planner.model" } | { do: "planner.adopt" } | { do: "workspace.rename"; id: string } | { do: "workspace.delete"; id: string };
 const UI_EVENT = "hadron:ui";
 export const requestUI = (r: UIRequest) => window.dispatchEvent(new CustomEvent<UIRequest>(UI_EVENT, { detail: r }));
 export function onUIRequest(cb: (r: UIRequest) => void): () => void {
@@ -427,6 +427,13 @@ const cardSession = (what: "start" | "stop" | "restart"): Handler => (env) => {
   const go = () => void env.board.actions.run(() => (what === "start" ? api.session_start({ card: c.id }) : what === "stop" ? api.session_stop({ card: c.id }) : api.session_restart({ card: c.id })));
   if (what === "start") go();
   else env.confirm(what === "stop" ? `Stop ${c.nick}'s session? The Claude conversation is kept and can be resumed.` : `Restart ${c.nick}'s session?`, what === "stop" ? "Stop session" : "Restart session", go);
+  return true;
+};
+
+const cardPriority = (p: "high" | "normal" | "low"): Handler => (env) => {
+  const c = targetCard(env);
+  if (!c) return false;
+  void env.board.actions.run(() => api.card_update({ card_id: c.id, priority: p }));
   return true;
 };
 
@@ -686,6 +693,13 @@ const HANDLERS: Record<string, Handler> = {
         if (out && after && after !== c.id) selectAndFocus(env, after);
       });
     });
+    return true;
+  },
+  "card.priority.high": cardPriority("high"),
+  "card.priority.normal": cardPriority("normal"),
+  "card.priority.low": cardPriority("low"),
+  "memory.show": () => {
+    requestUI({ do: "memory.open" });
     return true;
   },
   "card.delete": (env) => {

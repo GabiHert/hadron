@@ -38,7 +38,7 @@ func TestFieldSchemaListsNativeCustomAndEnabledIntegrationFields(t *testing.T) {
 	h := newFieldsHarness(t)
 	var out FieldSchemaOut
 	h.do("field_schema_get", nil, &out)
-	if got := strings.Join(fields.Paths(out.Fields), " "); got != "card.assignee card.column card.key card.liveness card.nick card.stage" {
+	if got := strings.Join(fields.Paths(out.Fields), " "); got != "card.assignee card.column card.key card.liveness card.nick card.priority card.stage" {
 		t.Fatalf("native schema: %s", got)
 	}
 	if strings.Join(out.Namespaces, ",") != "card,custom" {

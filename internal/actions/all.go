@@ -9,6 +9,7 @@ func RegisterAll(r *Registry) {
 	registerCards(r)
 	registerSessions(r)
 	registerSleep(r)
+	registerMemory(r)
 	registerMenus(r)
 	registerLaunchProfiles(r)
 	registerUI(r)

@@ -7,12 +7,20 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Added
+- The speaker menu shows the listening model's status (ready, downloading 45%, or what went wrong), and Devices has a microphone test with a live input level. While you talk with Hadron, the orb says "No sound from the microphone" after five seconds of pure silence.
+- See where the memory goes. Each card shows the memory its session uses, counting claude and everything it started: tests, builds, headless browsers, ffmpeg. A heavy card turns amber. macOS counts all of this under Hadron, which is why Hadron can look like it uses tens of gigabytes; Hadron itself is usually around 100 MB.
+- A memory meter in the top bar opens the Memory popover: Hadron itself, every card largest first, planners and free sessions, other apps, and what's still available. It turns amber or red when macOS reports memory pressure. "Show memory" in the command palette opens it too.
+- Processes a session left running, such as a detached demo app or a server whose session ended, are traced back to their card and listed under "Left running" with a Stop button. Stop asks once more, then ends that one process. Hadron never stops them on its own.
+- Cards have a priority: High, Normal or Low. Set it in the card panel, in the Memory popover or from the command palette; high and low cards show a small ↑ or ↓. A high card never sleeps on its own. A low one sleeps after 10 idle minutes and goes first when the Mac is short of memory. The card's chat says who changed it.
+- MCP tools memory_status and process_stop. card_create, card_update and card_field_set accept a priority (card.priority), filters can use it, and session_sleep_status shows each session's priority and memory. Card sessions cannot change a priority or stop processes.
+
+### Changed
+- When the Mac is short of memory, Hadron now puts low-priority cards to sleep first, then Done and Backlog cards, then the ones using the most memory, so fewer sessions need to sleep. It never puts a high-priority card to sleep. The planner chat says how much memory that freed.
+
 ### Fixed
 - Talking with Hadron and dictation start on Macs where the microphone failed with "could not start the microphone … error -10875", such as Macs with virtual audio drivers from meeting or remote-desktop apps. If the chosen microphone won't start, Hadron uses the built-in one (then any other), and when none starts the message names the microphone that failed.
 - Hadron no longer opens the microphone with nothing to understand you. When its listening model is missing, still downloading or damaged, the orb shows the download's progress instead, or "Couldn't download the listening model" with the reason (for example, the network blocks the host) and Try again. Downloads are checked against a pinned size and checksum, retried and resumed; a damaged file is deleted, never used.
-
-### Added
-- The speaker menu shows the listening model's status (ready, downloading 45%, or what went wrong), and Devices has a microphone test with a live input level. While you talk with Hadron, the orb says "No sound from the microphone" after five seconds of pure silence.
 
 ## [0.2.50] - 2026-11-29
 

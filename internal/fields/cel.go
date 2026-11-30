@@ -68,6 +68,14 @@ func (c *Compiled) Match(vars map[string]any) (bool, error) {
 	return b, nil
 }
 
+// cardPriority is a card's priority, normal when it was never set (a card built in a test).
+func cardPriority(card domain.Card) string {
+	if card.Priority == "" {
+		return domain.PriorityNormal
+	}
+	return card.Priority
+}
+
 // Values builds the CEL variables of a card: one map per namespace. Declared fields that have no
 // value yet read as an empty string, 0 or false, so `custom.priority == ""` works.
 func (r *Registry) Values(st *store.Store, ws domain.Workspace, schema []Entry, cols map[string]domain.Column, card domain.Card) (map[string]any, error) {
@@ -75,7 +83,7 @@ func (r *Registry) Values(st *store.Store, ws domain.Workspace, schema []Entry, 
 	vars := map[string]any{
 		NSCard: map[string]any{
 			"column": col.Name, "role": col.Role, "assignee": card.Assignee, "liveness": card.Liveness,
-			"key": card.Key, "nick": card.Nick, "stage": card.Stage, "title": card.Title,
+			"key": card.Key, "nick": card.Nick, "stage": card.Stage, "title": card.Title, "priority": cardPriority(card),
 		},
 	}
 	custom := map[string]any{}

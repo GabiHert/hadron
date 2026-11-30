@@ -113,6 +113,8 @@ type Service struct {
 	// has warned that it could sleep nothing, until the pressure eases.
 	sweeping    atomic.Bool
 	guardWarned atomic.Bool
+	// footprintFn reads the memory of a session's process tree (SetFootprint); nil is unknown.
+	footprintFn atomic.Pointer[func(sessionID string) uint64]
 	// guardCalmSince is when the pressure last fell below warning (unix nanoseconds, 0 while it is
 	// high): the warning is allowed again only once it has stayed low for GuardCalm.
 	guardCalmSince atomic.Int64

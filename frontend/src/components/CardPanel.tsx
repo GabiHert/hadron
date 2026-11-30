@@ -20,6 +20,8 @@ import { CardTags } from "./TagColors";
 import { WatchInGroup } from "./CardGroup";
 import { PanelResizer } from "./PanelResizer";
 import type { PanelControls } from "../state/panelLayout";
+import { useCardMemory } from "../state/useMemory";
+import { CardMem, CardMemoryBox, PrioritySeg } from "./Memory";
 
 export type CardTab = "conv" | "links" | "ctx";
 
@@ -36,7 +38,13 @@ interface Props {
   zoom?: number;
 }
 
-const LIVE: Record<string, [string, string]> = { working: ["ok", "working"], idle: ["", "idle"], waiting: ["warn", "waiting"], ended: ["", "ended"], asleep: ["", "asleep"] };
+const PRIORITY_HINT: Record<string, string> = {
+  high: "Never sleeps on its own",
+  normal: "Sleeps when idle",
+  low: "Sleeps first to save memory",
+};
+
+const LIVE: Record<string, [string, string]> ={ working: ["ok", "working"], idle: ["", "idle"], waiting: ["warn", "waiting"], ended: ["", "ended"], asleep: ["", "asleep"] };
 
 export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, closeMobile, ctl, zoom }: Props) {
   const { ws, selected: c, columns, actions } = board;
@@ -45,6 +53,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
   const [assignee, setAssignee] = useState("");
   const [cwd, setCwd] = useState("");
   const cardId = c?.id ?? "";
+  const mem = useCardMemory(cardId);
   const status = useSessionStatus(() => (cardId ? api.session_status({ card: cardId }) : Promise.resolve(null)), [cardId]);
   const { info: modelInfo } = useModels(ws?.id ?? "", actions.toast);
   const { links, reload: reloadLinks } = useLinks(cardId, actions.toast);
@@ -160,6 +169,12 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
           </select>
           <span className="hint">{c.model ? "Set on this card" : inherited ? `From the ${inherited.source}` : "From Claude's own default"}</span>
         </div>
+        <div className="inline" style={{ marginBottom: 6 }}>
+          <PrioritySeg cardId={c.id} nick={c.nick} priority={c.priority} run={actions.run} />
+          <span className="hint">{PRIORITY_HINT[c.priority ?? "normal"] ?? PRIORITY_HINT.normal}</span>
+          <span className="spacer" />
+          <CardMem mem={mem} />
+        </div>
         {view === "chat" ? (
           <div className="tabs" role="tablist">
             <button className={"tab" + (tab === "conv" ? " on" : "")} role="tab" aria-selected={tab === "conv"} title={withChord("Conversation", "panel.tab.1")} onClick={() => setTab("conv")}>
@@ -205,6 +220,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
               <label>Answered</label><span>none</span>
             </div>
           </div>
+          <CardMemoryBox card={c} board={board} />
           <p className="hint">Context comes from the workspace's adapter. A generic workspace shows what the session reported.</p>
           <CardPromptEditor key={c.id} board={board} />
         </div>

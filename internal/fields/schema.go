@@ -141,6 +141,7 @@ func Native() []Entry {
 		{Path: "card.key", Label: "Key", Type: TypeText, Filterable: true, Editable: true, CardChip: true, Source: "native"},
 		{Path: "card.nick", Label: "Nickname", Type: TypeText, Filterable: true, Editable: true, Source: "native"},
 		{Path: "card.stage", Label: "Stage", Type: TypeText, Filterable: true, Editable: true, CardChip: true, Source: "native"},
+		{Path: "card.priority", Label: "Priority", Type: TypeEnum, Options: domain.Priorities, Filterable: true, Editable: true, Source: "native"},
 	}
 }
 

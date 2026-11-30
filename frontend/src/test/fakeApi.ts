@@ -2,7 +2,7 @@
 // like the backend enough for the UI to react (rename, move, delete...), so tests can assert both
 // the calls made and what the user then sees.
 import { vi } from "vitest";
-import type { ConversationView, MicLevel, VoiceModelStatus, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
+import type { MemCard, MemGroup, MemoryStatus, ConversationView, MicLevel, VoiceModelStatus, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
 
 export interface Fixture {
   workspaces: Workspace[];
@@ -143,6 +143,23 @@ export const defaultDevices = (): Pick<VoiceDevices, "inputs" | "outputs"> => ({
 });
 export const defaultDictation = (): DictationStatus => ({ model: { installed: false, installing: false, done: 0, total: 190983779, dir: "/tmp/voice/models" } });
 
+const MB = 1 << 20;
+/** An empty board's memory: Hadron alone on a 16 GB Mac. Tests fill in cards with memCard. */
+export function defaultMemory(): MemoryStatus {
+  const hadron: MemGroup = { session_id: "", workspace_id: "", kind: "hadron", name: "Hadron", pid: 10, footprint: 95 * MB, peak: 95 * MB, count: 1, procs: [{ pid: 10, ppid: 1, start: 1, name: "Hadron", footprint: 95 * MB, peak: 95 * MB }] };
+  return {
+    at: ts, system: { total: 16 * 1024 * MB, available: 6 * 1024 * MB, wired: 2 * 1024 * MB, compressed: 1024 * MB, swap_total: 0, swap_used: 0, pressure: "normal" },
+    totals: { hadron: 95 * MB, cards: 0, sessions: 0, left: 0, board: 95 * MB, others: 3 * 1024 * MB },
+    hadron, cards: [], sessions: [], left: [], others: [{ name: "Acme VM", footprint: 3 * 1024 * MB, count: 2 }],
+  };
+}
+/** A card's memory entry: a running session of mb megabytes in one claude process. */
+export const memCard = (cardId: string, nick: string, mb: number, over: Partial<MemCard> = {}): MemCard => ({
+  card_id: cardId, workspace_id: "w1", nick, priority: "normal", liveness: "idle", footprint: mb * MB, left: 0,
+  session: { session_id: "s-" + cardId, workspace_id: "w1", card_id: cardId, kind: "card", name: nick, pid: 100, footprint: mb * MB, peak: mb * MB, count: 1, procs: [{ pid: 100, ppid: 10, start: 5, name: "claude", footprint: mb * MB, peak: mb * MB }] },
+  ...over,
+});
+
 export const state: {
   dash: BlockView[];
   fx: Fixture;
@@ -195,7 +212,9 @@ export const state: {
   /** what dictationStop answers */
   dictationText: string;
   reduceTransparency: boolean;
-} = { reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), dictation: defaultDictation(), devices: defaultDevices(), dictationText: "", free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
+  /** what memory_status answers */
+  memory: MemoryStatus;
+} = { memory: defaultMemory(), reduceTransparency: false, notifications: defaultNotifications(), voice: defaultVoice(), dictation: defaultDictation(), devices: defaultDevices(), dictationText: "", free: [], dash: defaultDash(), fx: defaultFixture(), schema: defaultSchema(), views: [], rules: [], routines: [], chipColors: { palette: [], rules: [], plain: [] }, ruleLog: [], dryRun: [], prompts: defaultPrompts(), filterError: "", update: idleUpdate(), changelogShow: false, profiles: defaultProfiles(), plannerProfile: {}, policyGlobal: "decisions_only", policyOverride: {}, running: { sessions: [], restore_on_launch: true }, sessions: {},
   mcp: { running: true, url: "http://127.0.0.1:47820/mcp", port: 47820, token: "tok-0123456789abcdef", tool_count: 61, connect_command: "" },
   mcpCalls: [],
   messages: [],
@@ -259,6 +278,7 @@ export const reset = (fx: Fixture = defaultFixture()) => {
   state.sessions = { planner: running("sess-planner", { liveness: "working" }) };
   state.fx = fx;
   state.free = [];
+  state.memory = defaultMemory();
   state.reduceTransparency = false;
   state.notifications = defaultNotifications();
   state.voice = defaultVoice();
@@ -553,6 +573,13 @@ const fns = {
   session_sleep: vi.fn(async (a: { card: string }) => clone(running("sess-" + a.card, { card_id: a.card, running: false, liveness: "asleep", asleep: true }))),
   session_wake: vi.fn(async (a: { card: string }) => clone(running("sess-" + a.card + "-awake", { card_id: a.card }))),
   session_sleep_status: vi.fn(async () => ({ sleep_after_minutes: 30, memory_guard: true, pressure: "normal", awake: [], asleep: [] })),
+  memory_status: vi.fn(async () => clone(state.memory)),
+  process_stop: vi.fn(async (a: { pid: number; start: number }) => {
+    const l = state.memory.left.find((x) => x.pid === a.pid && x.start === a.start);
+    if (!l) throw new Error(`process ${a.pid} is not a process a card left running`);
+    state.memory.left = state.memory.left.filter((x) => x !== l);
+    return { stopped: clone(l), note: `Stopped ${l.name} (${l.pid}), left running by ${l.owner}.` };
+  }),
   session_menu: vi.fn(async () => ({ open: false })),
   session_menu_answer: vi.fn(async () => ({ keys: [] })),
   chat_read: vi.fn(async (a: { channel: string; limit?: number }) => {

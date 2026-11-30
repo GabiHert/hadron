@@ -924,3 +924,42 @@ select.vdev{min-width:0;max-width:170px;text-overflow:ellipsis}
 .vnote.bad{color:var(--bad)}
 .orbnote{padding:2px 6px;font-size:13px}
 .orbnote.bad{color:var(--bad)}
+
+/* Memory: the header meter, the Memory popover, a card's memory and priority. */
+.membtn{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--fg2);font:500 11.5px var(--mono);white-space:nowrap}
+.membtn:hover{background:var(--row)}
+.membtn.warn{color:var(--warn);border-color:var(--warn);background:var(--warnb)}
+.membtn.bad{color:var(--bad);border-color:var(--bad);background:var(--badb)}
+.membar{display:inline-block;width:28px;height:5px;border-radius:3px;background:var(--row);overflow:hidden}
+.membar i{display:block;height:100%;background:currentColor;opacity:.7}
+.memview{display:flex;flex-direction:column;gap:8px;font-size:12.5px}
+.memview section{display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--border);padding-top:7px}
+.memview h4{display:flex;margin:0 0 2px;font-size:12px;font-weight:600;color:var(--fg2)}
+.memview h4 .num{margin-left:auto}
+.memhead{display:flex;align-items:center;gap:6px}
+.memstack{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--row)}
+.memstack i,.memlegend i{display:block;height:100%}
+.memstack .hadron,.memlegend .hadron{background:var(--acc)}
+.memstack .cards,.memlegend .cards{background:var(--ok)}
+.memstack .left,.memlegend .left{background:var(--warn)}
+.memstack .other,.memlegend .other{background:var(--fg3)}
+.memstack .free,.memlegend .free{background:var(--dot)}
+.memlegend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--fg3)}
+.memlegend span{display:inline-flex;align-items:center;gap:4px}
+.memlegend i{width:8px;height:8px;border-radius:2px}
+.memrow{display:flex;align-items:center;gap:6px;min-width:0}
+.memrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memrow.sub{padding-left:2px}
+.memrow .nm.link{border:0;background:none;padding:0;text-align:left;color:var(--fg);cursor:pointer;font:inherit}
+.memrow .nm.link:hover{color:var(--acc);text-decoration:underline}
+.memcard{display:flex;flex-direction:column;gap:3px;padding:3px 0}
+.memview .num,.box .num,.memprocs .num{font:11.5px var(--mono);color:var(--fg2);white-space:nowrap}
+.num.heavy,.cmem.heavy{color:var(--warn)}
+.memprocs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.memprocs li{display:flex;gap:6px;font-size:11.5px}
+.memprocs li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prio-seg button{padding:1px 8px;font-size:11.5px}
+.cmem{flex:none;font:11px var(--mono);color:var(--fg3);white-space:nowrap}
+.prio-mark{flex:none;font-size:11px;font-weight:700;line-height:1}
+.prio-mark.high{color:var(--acc)}
+.prio-mark.low{color:var(--fg3)}
