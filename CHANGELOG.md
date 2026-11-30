@@ -7,6 +7,8 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+## [0.2.51] - 2026-11-30
+
 ### Added
 - The speaker menu shows the listening model's status (ready, downloading 45%, or what went wrong), and Devices has a microphone test with a live input level. While you talk with Hadron, the orb says "No sound from the microphone" after five seconds of pure silence.
 - See where the memory goes. Each card shows the memory its session uses, counting claude and everything it started: tests, builds, headless browsers, ffmpeg. A heavy card turns amber. macOS counts all of this under Hadron, which is why Hadron can look like it uses tens of gigabytes; Hadron itself is usually around 100 MB.
