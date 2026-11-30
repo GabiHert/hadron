@@ -93,3 +93,51 @@ esac
 		t.Fatalf("error = %q; want a plain reason", msg)
 	}
 }
+
+func scriptHelper(t *testing.T, converse string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "hadron-mic")
+	script := "#!/bin/sh\ncase \"$1\" in\nstatus) echo authorized ;;\nconverse)\n" + converse + "\n;;\nesac\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+// When the default microphone fails to start (a virtual driver, -10875), the helper falls back
+// to another; the conversation opens, and Hadron knows which microphone it uses.
+func TestAMicrophoneThatFailsFallsBackToAnother(t *testing.T) {
+	bin := scriptHelper(t, `echo "hadron-mic: could not start the microphone Acme Virtual Audio: The operation couldn't be completed. (com.apple.coreaudio.avfaudio error -10875.)" >&2
+echo "@input Built-in Microphone" >&2
+echo "@ready plain" >&2
+cat >/dev/null`)
+	d, err := HelperDuplex{Bin: bin, Plain: true, Ready: 5 * time.Second}.Start(context.Background())
+	if err != nil {
+		t.Fatalf("Start = %v; want the fallback microphone", err)
+	}
+	defer d.Close()
+	n, ok := d.(interface{ InputName() string })
+	if !ok || n.InputName() != "Built-in Microphone" {
+		t.Fatalf("input in use = %v", d)
+	}
+}
+
+// When no microphone starts, the error names the device that failed, not a bare -10875.
+func TestWhenNoMicrophoneStartsTheErrorNamesIt(t *testing.T) {
+	bin := scriptHelper(t, `echo "hadron-mic: could not start the microphone Acme Virtual Audio: error -10875" >&2
+echo "hadron-mic: could not start the microphone Built-in Microphone: error -10875" >&2
+echo "hadron-mic: could not start the microphone Acme Virtual Audio: error -10875" >&2
+exit 1`)
+	_, err := HelperDuplex{Bin: bin, Plain: true, Ready: 5 * time.Second}.Start(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Acme Virtual Audio") {
+		t.Fatalf("err = %v; want the failing device named", err)
+	}
+}
+
+// Dictation's recorder reports the line it exited on, without the helper's event lines.
+func TestTheRecordersErrorIsItsLastMessage(t *testing.T) {
+	got := lastHelperLine("@input Built-in Microphone\nhadron-mic: could not start the microphone Acme Virtual Audio: error -10875\n")
+	if got != "could not start the microphone Acme Virtual Audio: error -10875" {
+		t.Fatalf("lastHelperLine = %q", got)
+	}
+}

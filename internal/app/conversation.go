@@ -29,13 +29,21 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 			// Bluetooth headphones in call mode).
 			worn := false
 			if l, lerr := a.listDevices(ctx); lerr == nil {
-				if out, ok := l.Output(s.OutputDevice); ok && out.Headphones {
+				out, okOut := l.Output(s.OutputDevice)
+				if okOut && out.Headphones {
 					worn = true
 				}
+				in, _ := l.Input(s.InputDevice)
+				a.log.Info("conversation devices", "input", in.Name, "input_transport", in.Transport, "input_chosen", s.InputDevice != "",
+					"output", out.Name, "output_transport", out.Transport, "headphones", worn)
 			}
 			d, err := voice.HelperDuplex{Bin: helperPath("hadron-mic"), Input: s.InputDevice, Output: s.OutputDevice, Plain: worn}.Start(ctx)
 			if err != nil {
+				a.log.Warn("conversation microphone failed", "err", err)
 				return nil, err
+			}
+			if n, ok := d.(interface{ InputName() string }); ok {
+				a.log.Info("conversation microphone in use", "input", n.InputName())
 			}
 			// Without echo cancellation the conversation takes turns, unless the speaker is
 			// headphones.
@@ -106,6 +114,7 @@ func newConversation(a *App, st *store.Store) *voice.Conversation {
 		// The voice helper answers status questions and small talk; the rest goes to the planner.
 		Helper:   a.voiceHelper,
 		OnState:  func(cs voice.ConversationState) { a.emit(eventConversation, cs) },
+		Log:      func(msg string, kv ...any) { a.log.Info(msg, kv...) },
 		Idle:     5 * time.Minute,
 		Language: "en",
 	}
@@ -118,6 +127,10 @@ func (a *App) ConversationStart(workspaceID, cardID, label string) error {
 	if workspaceID == "" {
 		return errors.New("no workspace is open")
 	}
+	if err := a.listenReady(); err != nil {
+		return err
+	}
+	a.MicTestStop()
 	return a.talk.Start(voice.Binding{WorkspaceID: workspaceID, CardID: cardID, Label: label})
 }
 

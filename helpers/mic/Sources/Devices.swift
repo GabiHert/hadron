@@ -86,6 +86,30 @@ func isWorn(_ id: AudioDeviceID) -> Bool {
     return worn(id, transport: transportName(uint32(id, prop(kAudioDevicePropertyTransportType)) ?? 0), name: string(id, kAudioObjectPropertyName))
 }
 
+/// The device's name, or its UID when it has none.
+func deviceName(uid: String) -> String {
+    guard let id = deviceID(uid: uid) else { return uid.isEmpty ? "the system default" : uid }
+    let n = string(id, kAudioObjectPropertyName)
+    return n.isEmpty ? uid : n
+}
+
+/// Microphones to try, in order: the chosen one (or the system default), then the built-in
+/// microphone, then other real microphones. Virtual and aggregate inputs (meeting apps' and
+/// remote-desktop drivers) are tried only when chosen or the default.
+func inputCandidates(chosen: String) -> [String] {
+    var out: [String] = []
+    let first = chosen.isEmpty ? defaultUID(input: true) : chosen
+    if !first.isEmpty { out.append(first) }
+    var builtin: [String] = [], others: [String] = []
+    for id in deviceIDs() where channels(id, kAudioDevicePropertyScopeInput) > 0 {
+        let uid = string(id, kAudioDevicePropertyDeviceUID)
+        let t = transportName(uint32(id, prop(kAudioDevicePropertyTransportType)) ?? 0)
+        if uid.isEmpty || uid == first || t == "aggregate" || t == "virtual" || uid.hasPrefix("CADefaultDeviceAggregate") { continue }
+        if t == "builtin" { builtin.append(uid) } else { others.append(uid) }
+    }
+    return out + builtin + others
+}
+
 func deviceList() -> [String: Any] {
     let defIn = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
     let defOut = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)

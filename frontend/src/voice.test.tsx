@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { ChatLine } from "./components/Chat";
 import { reloadVoiceSettings, resetConversationView, resetVoiceView, VoiceHelperSetting } from "./components/Voice";
-import { fireConversation, fireDevices, fireVoiceState, message, mocks, reset, state } from "./test/fakeApi";
+import { fireConversation, fireDevices, fireMicLevel, fireVoiceModel, fireVoiceState, message, mocks, reset, state } from "./test/fakeApi";
 
 vi.mock("./api", async () => (await import("./test/fakeApi")).apiMock);
 
@@ -67,8 +67,8 @@ describe("the chat header's speaker", () => {
     expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ mute: "1h" });
     await user.click(within(pop).getByRole("checkbox", { name: "Quiet hours" }));
     expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ quiet_hours: { enabled: true, from: "22:00", to: "08:00" } });
-    // Nothing technical anywhere.
-    expect(pop.textContent).not.toMatch(/kokoro|server|url|model|engine|http|MB/i);
+    // Nothing technical anywhere, beyond the one status line of the listening model.
+    expect(pop.textContent?.replace(/Listening model/g, "")).not.toMatch(/kokoro|server|url|model|engine|http|MB/i);
   });
 });
 
@@ -208,5 +208,53 @@ describe("the voice helper setting", () => {
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Answer quick questions at once" })).not.toBeChecked());
     expect(screen.queryByRole("combobox", { name: "Voice helper model" })).toBeNull();
     expect(state.voice.helper_off).toBe(true);
+  });
+});
+
+describe("hearing problems", () => {
+  it("shows the listening model in the speaker menu, and Try again after a failed download", async () => {
+    const user = await app();
+    await user.click(await screen.findByRole("button", { name: "Voice options" }));
+    const pop = screen.getByRole("dialog", { name: "Voice options" });
+    act(() => fireVoiceModel({ state: "downloading", installed: false, installing: true, done: 45, total: 100, percent: 45, dir: "/tmp" }));
+    expect(within(pop).getByText("Downloading 45%")).toBeInTheDocument();
+    act(() => fireVoiceModel({ state: "failed", installed: false, installing: false, done: 0, total: 100, dir: "/tmp", error: "Couldn't download the listening model: the network blocks huggingface.co (HTTP 403)." }));
+    expect(within(pop).getByRole("alert")).toHaveTextContent("the network blocks huggingface.co");
+    await user.click(within(pop).getByRole("button", { name: "Try again" }));
+    expect(mocks.voice_model_install).toHaveBeenCalled();
+    act(() => fireVoiceModel({ state: "ready", installed: true, installing: false, done: 100, total: 100, dir: "/tmp" }));
+    expect(within(pop).getByText("Ready")).toBeInTheDocument();
+  });
+
+  it("tests the microphone and says plainly when it gives no sound", async () => {
+    const user = await app();
+    await user.click(await screen.findByRole("button", { name: "Voice options" }));
+    const pop = screen.getByRole("dialog", { name: "Voice options" });
+    await user.click(within(pop).getByRole("button", { name: "Test" }));
+    expect(mocks.micTest).toHaveBeenCalled();
+    act(() => fireMicLevel({ level: 0.5, peak: 0.5, sound: true, done: false }));
+    expect(within(pop).getByRole("meter", { name: "Microphone level" })).toHaveAttribute("aria-valuenow", "50");
+    act(() => fireMicLevel({ level: 0, peak: 0, sound: false, done: true }));
+    expect(within(pop).getByText(/No sound from the microphone/)).toBeInTheDocument();
+  });
+
+  it("shows the model's download on the orb when Hadron can't listen yet", async () => {
+    const user = await app();
+    mocks.conversationStart.mockRejectedValueOnce(new Error("Hadron is getting its listening model (12%). It can listen once that's done."));
+    await user.click(screen.getByRole("button", { name: "Talk to the planner" }));
+    act(() => fireVoiceModel({ state: "downloading", installed: false, installing: true, done: 30, total: 100, percent: 30, dir: "/tmp" }));
+    expect(await screen.findByText(/Getting the listening model… 30%/)).toBeInTheDocument();
+    act(() => fireVoiceModel({ state: "failed", installed: false, installing: false, done: 0, total: 100, dir: "/tmp", error: "Couldn't download the listening model: the file arrived damaged, so Hadron deleted it." }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("arrived damaged");
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(mocks.voice_model_install).toHaveBeenCalled();
+  });
+
+  it("says on the orb when the microphone gives no sound", async () => {
+    const user = await app();
+    await user.click(screen.getByRole("button", { name: "Talk to the planner" }));
+    act(() => fireConversation({ state: "listening", level: 0, note: "No sound from the microphone. Pick another in the speaker menu, or check System Settings → Privacy & Security → Microphone.", binding: { workspace_id: "w1", label: "the planner" } }));
+    expect(screen.getByText(/No sound from the microphone/)).toBeInTheDocument();
   });
 });

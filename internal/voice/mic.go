@@ -118,9 +118,23 @@ func (h *helperStream) Close() error {
 		if errors.As(h.err, &ee) && ee.ExitCode() == 2 {
 			return ErrMicDenied
 		}
-		if msg := strings.TrimSpace(h.stderr.String()); msg != "" {
+		if msg := lastHelperLine(h.stderr.String()); msg != "" {
 			return errors.New(msg)
 		}
 	}
 	return nil
+}
+
+// lastHelperLine is the helper's last message: its "@" event lines are not messages, and the
+// last line is the one it exited on (it names the device that failed).
+func lastHelperLine(stderr string) string {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l == "" || strings.HasPrefix(l, "@") {
+			continue
+		}
+		return strings.TrimPrefix(l, "hadron-mic: ")
+	}
+	return ""
 }

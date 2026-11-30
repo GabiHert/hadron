@@ -111,6 +111,81 @@ function usePrep(): api.VoiceModelStatus | null {
   return p;
 }
 
+/** The listening model (speech to text): voice_model_status at first, then voice:model. */
+export function useListenModel(): api.VoiceModelStatus | null {
+  const [m, setM] = useState<api.VoiceModelStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void api.voice_model_status().then((d) => alive && setM(d.model), () => {});
+    const off = api.onVoiceModel((s) => setM(s));
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  return m;
+}
+
+/** Where the listening model stands, in a few words, with Try again when it failed. */
+export function ListenModelLine({ m }: { m: api.VoiceModelStatus | null }) {
+  if (!m) return null;
+  const pct = m.percent ?? Math.round((100 * m.done) / Math.max(m.total, 1));
+  const state = m.custom ? "custom" : m.state ?? (m.installing ? "downloading" : m.installed ? "ready" : m.error ? "failed" : "missing");
+  const retry = <button className="btn sm" onClick={() => void api.voice_model_install().catch(() => {})}>Try again</button>;
+  switch (state) {
+    case "custom":
+    case "ready":
+      return <div className="vrow vmodel" role="status"><span>Listening model</span><span style={{ flex: 1 }} /><span className="badge ok">Ready</span></div>;
+    case "downloading":
+      return <div className="vrow vmodel" role="status"><span>Listening model</span><span style={{ flex: 1 }} /><span>Downloading {pct}%</span></div>;
+    case "failed":
+      return (
+        <div className="vmodel failed" role="alert">
+          <div className="vrow"><span>{m.error || "Couldn't download the listening model."}</span></div>
+          <div className="vrow"><span style={{ flex: 1 }} />{retry}</div>
+        </div>
+      );
+    default:
+      return <div className="vrow vmodel" role="status"><span>Listening model</span><span style={{ flex: 1 }} /><button className="btn sm" onClick={() => void api.voice_model_install().catch(() => {})}>Download</button></div>;
+  }
+}
+
+/**
+ * The microphone test: a few seconds of the chosen microphone's level, so the user sees whether
+ * Hadron hears anything. Pure silence says so plainly.
+ */
+function MicCheck() {
+  const [l, setL] = useState<api.MicLevel | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => api.onMicLevel(setL), []);
+  useEffect(() => () => void api.micTestStop().catch(() => {}), []);
+  const running = l !== null && !l.done;
+  const start = async () => {
+    setErr("");
+    setL({ level: 0, peak: 0, sound: false, done: false });
+    try {
+      await api.micTest();
+    } catch (e) {
+      setL(null);
+      setErr(errText(e));
+    }
+  };
+  let result = "";
+  if (l?.done) result = l.error ? l.error : l.sound ? "Hadron hears your microphone." : "No sound from the microphone. Pick another, or check System Settings → Privacy & Security → Microphone.";
+  return (
+    <>
+      <div className="vrow vmic">
+        <span>Input level</span>
+        <span className="vlevel" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * (l?.level ?? 0))}>
+          <i style={{ width: `${Math.round(100 * (l?.level ?? 0))}%` }} />
+        </span>
+        <button className="btn sm" onClick={() => void (running ? api.micTestStop() : start())}>{running ? "Stop" : "Test"}</button>
+      </div>
+      {err || result ? <p className={"hint vnote" + (l?.sound ? "" : " bad")} role="status">{err || result}</p> : null}
+    </>
+  );
+}
+
 const WHEN: { id: api.VoiceReplyMode; label: string }[] = [
   { id: "always", label: "Always" },
   { id: "unfocused", label: "When Hadron isn't in front" },
@@ -235,6 +310,7 @@ function VoiceMenu({ anchor, pop, onClose, onTurnOn }: { anchor: RefObject<HTMLE
   const [playing, setPlaying] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const prep = usePrep();
+  const listenModel = useListenModel();
   const load = useCallback(() => void api.voice_voices().then((v) => setVoices(v.voices), () => {}), []);
   useEffect(load, [load]);
   useEffect(() => api.onVoicePrep((s) => { if (!s.installing) load(); }), [load]);
@@ -302,6 +378,8 @@ function VoiceMenu({ anchor, pop, onClose, onTurnOn }: { anchor: RefObject<HTMLE
       </div>
       <div className="vsec">Devices</div>
       <DevicePickers inMenu />
+      <MicCheck />
+      <ListenModelLine m={listenModel} />
       <div className="vsec" />
       <div className="vrow">
         {muted ? (
@@ -484,8 +562,15 @@ export function TalkButton({ workspaceId, cardId = "", label }: { workspaceId: s
 }
 
 let talkError = "";
+/** True after Hadron refused to listen because of its listening model: the orb then follows it. */
+let modelWanted = false;
+const LISTEN_MODEL = /listening model/i;
 const talkErrorListeners = new Set<() => void>();
-function showTalkError(msg: string) {
+export function showTalkError(msg: string) {
+  if (LISTEN_MODEL.test(msg)) {
+    modelWanted = true;
+    msg = "";
+  }
   talkError = msg;
   for (const l of talkErrorListeners) l();
 }
@@ -519,10 +604,11 @@ const ORB_MODE: Record<api.ConversationView["state"], OrbMode> = {
  */
 export function ConversationOrb() {
   const t = useConversation();
+  const [, bump] = useState(0);
   const speechLevel = useLevel(t.state === "speaking");
   const [err, setErr] = useState("");
   useEffect(() => {
-    const l = () => setErr(talkError);
+    const l = () => { setErr(talkError); bump((n) => n + 1); };
     talkErrorListeners.add(l);
     return () => void talkErrorListeners.delete(l);
   }, []);
@@ -546,6 +632,7 @@ export function ConversationOrb() {
     return () => window.removeEventListener("keydown", esc, true);
   }, [on]);
   if (!on) {
+    if (modelWanted) return createPortal(<ModelNotice />, document.body);
     return err ? createPortal(<div className="orbwrap" role="alert"><div className="orbnote bad">{err}</div></div>, document.body) : null;
   }
   const level = t.state === "speaking" ? speechLevel : t.state === "hearing" || t.state === "listening" || t.state === "ending" ? t.level : 0;
@@ -572,6 +659,45 @@ export function ConversationOrb() {
 }
 
 /**
+ * Shown where the orb sits when Hadron would not listen because its listening model is not
+ * ready: the download's progress, or what went wrong with Try again. It goes away a moment
+ * after the model is ready.
+ */
+function ModelNotice() {
+  const m = useListenModel();
+  const [, force] = useState(0);
+  const ready = m?.state === "ready" || (m?.installed && !m.installing);
+  useEffect(() => {
+    if (!ready) return;
+    const h = setTimeout(() => { modelWanted = false; force((n) => n + 1); }, 4000);
+    return () => clearTimeout(h);
+  }, [ready]);
+  if (!modelWanted || !m) return null;
+  const close = <button className="ibtn" aria-label="Close" onClick={() => { modelWanted = false; force((n) => n + 1); }}><Icon name="close" size={12} /></button>;
+  if (ready) return <div className="orbwrap" role="status"><div className="orbnote">Listening model ready. Hadron can listen now.</div></div>;
+  if (m.state === "failed" || (!m.installing && m.error)) {
+    return (
+      <div className="orbwrap" role="alert">
+        <div className="orbnote bad">
+          <span>{m.error || "Couldn't download the listening model."}</span>
+          <button className="btn sm" onClick={() => void api.voice_model_install().catch(() => {})}>Try again</button>
+          {close}
+        </div>
+      </div>
+    );
+  }
+  const pct = m.percent ?? Math.round((100 * m.done) / Math.max(m.total, 1));
+  return (
+    <div className="orbwrap" role="status">
+      <div className="orbnote">
+        <span>Getting the listening model… {pct}%. Hadron can listen once it's done.</span>
+        {close}
+      </div>
+    </div>
+  );
+}
+
+/**
  * Push-to-talk for a composer: hold the mic button, or ⌥Space in the text field, and release to
  * get the text. The window records nothing itself; Go opens the mic helper.
  */
@@ -588,7 +714,10 @@ export function useDictation(onText: (text: string) => void, onError: (msg: stri
     } catch (e) {
       holding.current = false;
       setSt({ state: "idle", level: 0, seconds: 0 });
-      onError(errText(e));
+      const msg = errText(e);
+      // A listening model that is not ready also shows its progress (or Try again) on the orb.
+      if (LISTEN_MODEL.test(msg)) showTalkError(msg);
+      onError(msg);
     }
   }, [onError]);
   const stop = useCallback(async () => {

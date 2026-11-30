@@ -167,6 +167,7 @@ type helperDuplex struct {
 	log     []string
 	waitErr error
 	echo    bool
+	input   string
 	ready   chan struct{}
 	exited  chan struct{}
 	once    sync.Once
@@ -196,6 +197,11 @@ func (d *helperDuplex) events(r io.Reader) {
 				delete(d.waiters, uint32(n))
 			}
 			d.mu.Unlock()
+		case strings.HasPrefix(line, "@input "):
+			d.mu.Lock()
+			d.input = strings.TrimPrefix(line, "@input ")
+			d.mu.Unlock()
+		case strings.HasPrefix(line, "@"):
 		case strings.Contains(line, "no echo cancellation"):
 			// Voice processing failed and the helper falls back: a note, never an error to show.
 		default:
@@ -242,6 +248,13 @@ func (d *helperDuplex) exitError() error {
 }
 
 func (d *helperDuplex) Audio() io.Reader { return d.stdout }
+
+// InputName is the microphone the helper opened (it may have fallen back from the chosen one).
+func (d *helperDuplex) InputName() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.input
+}
 
 func (d *helperDuplex) EchoCancelled() bool {
 	d.mu.Lock()

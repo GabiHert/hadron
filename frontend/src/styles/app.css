@@ -916,5 +916,11 @@ select.vdev{min-width:0;max-width:170px;text-overflow:ellipsis}
 .orbtext .orbto{flex:0 1 auto;max-width:150px;font-size:11px;font-weight:500;line-height:16px;padding:0 7px;border-radius:999px;border:1px solid var(--border);color:var(--acc)}
 .orbtext span,.orbtext q{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .orbtext q{color:var(--fg3);font-style:italic}
+.orbnote{display:flex;align-items:center;gap:8px}
+.vmodel.failed{padding:2px 0;color:var(--bad)}
+.vmodel.failed .vrow:first-child span{white-space:normal}
+.vmic .vlevel{flex:1;height:6px;border-radius:3px;background:var(--border);overflow:hidden;margin:0 8px}
+.vmic .vlevel i{display:block;height:100%;background:var(--ok);transition:width .1s linear}
+.vnote.bad{color:var(--bad)}
 .orbnote{padding:2px 6px;font-size:13px}
 .orbnote.bad{color:var(--bad)}
