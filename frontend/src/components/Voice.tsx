@@ -171,7 +171,10 @@ function MicCheck() {
     }
   };
   let result = "";
-  if (l?.done) result = l.error ? l.error : l.sound ? "Hadron hears your microphone." : "No sound from the microphone. Pick another, or check System Settings → Privacy & Security → Microphone.";
+  if (l?.done) {
+    const from = l.input ? ` (${l.input})` : "";
+    result = l.error ? l.error : l.sound ? `Hadron hears your microphone${from}.` : `No sound from the microphone${from}. Pick another, or check System Settings → Privacy & Security → Microphone.`;
+  }
   return (
     <>
       <div className="vrow vmic">
@@ -179,7 +182,7 @@ function MicCheck() {
         <span className="vlevel" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * (l?.level ?? 0))}>
           <i style={{ width: `${Math.round(100 * (l?.level ?? 0))}%` }} />
         </span>
-        <button className="btn sm" onClick={() => void (running ? api.micTestStop() : start())}>{running ? "Stop" : "Test"}</button>
+        <button className="btn sm" aria-label={running ? "Stop the microphone test" : "Test microphone"} onClick={() => void (running ? api.micTestStop() : start())}>{running ? "Stop" : "Test"}</button>
       </div>
       {err || result ? <p className={"hint vnote" + (l?.sound ? "" : " bad")} role="status">{err || result}</p> : null}
     </>
@@ -378,7 +381,6 @@ function VoiceMenu({ anchor, pop, onClose, onTurnOn }: { anchor: RefObject<HTMLE
       </div>
       <div className="vsec">Devices</div>
       <DevicePickers inMenu />
-      <MicCheck />
       <ListenModelLine m={listenModel} />
       <div className="vsec" />
       <div className="vrow">
@@ -492,6 +494,7 @@ export function DevicePickers({ inMenu = false }: { inMenu?: boolean }) {
           <label key={p.key} className="inline"><span style={{ minWidth: 84 }}>{p.what}</span>{select}</label>
         );
       })}
+      <MicCheck />
     </>
   );
 }

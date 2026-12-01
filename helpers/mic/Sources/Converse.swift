@@ -28,7 +28,7 @@ final class Duplex {
     /// there crashes the helper (EXC_BAD_ACCESS in AVAudioIOUnit::IOUnitPropertyListener).
     var spent: [(AVAudioEngine, AVAudioPlayerNode)] = []
     /// The microphone's own engine in plain mode; with voice processing it is `engine`.
-    var inEngine: AVAudioEngine?
+    var inMic: InputHandle?
 
     func event(_ s: String) {
         lock.lock()
@@ -84,11 +84,7 @@ final class Duplex {
     /// microphone falls back to the next one that starts.
     func startPlain(input: String, output: String) {
         spent.append((engine, player))
-        inEngine = openInput(chosen: input, bufferSize: 1024, event: event, log: log) { buffer in
-            let samples = self.resampler.convert(buffer)
-            if samples.isEmpty { return }
-            samples.withUnsafeBufferPointer { p in self.out.write(Data(buffer: p)) }
-        }
+        inMic = openInput(chosen: input, bufferSize: 1024, event: event, log: log) { self.out.write($0) }
         for uid in output.isEmpty ? [""] : [output, ""] {
             let e = AVAudioEngine(), p = AVAudioPlayerNode()
             useDevice(e.outputNode, uid: uid, what: "speaker")
@@ -173,9 +169,8 @@ final class Duplex {
 
     func quit() -> Never {
         player.stop()
-        if let e = inEngine {
-            e.inputNode.removeTap(onBus: 0)
-            e.stop()
+        if let m = inMic {
+            m.stop()
         } else {
             engine.inputNode.removeTap(onBus: 0)
         }

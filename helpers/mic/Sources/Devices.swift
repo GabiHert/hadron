@@ -110,6 +110,18 @@ func inputCandidates(chosen: String) -> [String] {
     return out + builtin + others
 }
 
+/// The input device's own format as CoreAudio reports it (nominal rate, input channels): the
+/// chosen one, or the system default for an empty UID.
+func inputHardware(uid: String) -> (rate: Double, channels: Int)? {
+    let id = uid.isEmpty ? defaultDevice(kAudioHardwarePropertyDefaultInputDevice) : (deviceID(uid: uid) ?? 0)
+    if id == 0 { return nil }
+    var addr = prop(kAudioDevicePropertyNominalSampleRate)
+    var rate: Float64 = 0
+    var size = UInt32(MemoryLayout<Float64>.size)
+    guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &rate) == noErr else { return nil }
+    return (rate, channels(id, kAudioDevicePropertyScopeInput))
+}
+
 func deviceList() -> [String: Any] {
     let defIn = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
     let defOut = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
