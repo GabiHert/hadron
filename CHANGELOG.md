@@ -7,6 +7,8 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+## [0.2.52] - 2026-12-02
+
 ### Fixed
 - The microphone starts on Macs where it failed with "could not start the microphone … error -10868". Hadron now opens each microphone the way macOS's own apps do, with no audio format to agree on, and only then tries an audio engine. When no microphone starts, the message names the device and the step that failed. Talking with Hadron, dictation and the microphone test all use the same way in.
 - A microphone that gives only digital silence, such as a remote-desktop or meeting app's virtual microphone with nothing connected, is skipped for the next one (the built-in microphone first). Hadron no longer sits listening to a dead input.
