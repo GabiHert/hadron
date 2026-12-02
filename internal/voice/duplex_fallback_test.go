@@ -141,3 +141,39 @@ func TestTheRecordersErrorIsItsLastMessage(t *testing.T) {
 		t.Fatalf("lastHelperLine = %q", got)
 	}
 }
+
+func recordHelper(t *testing.T, record string) HelperMic {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "hadron-mic")
+	script := "#!/bin/sh\ncase \"$1\" in\nstatus) echo authorized ;;\nrecord)\n" + record + "\n;;\nesac\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return HelperMic{Bin: bin}
+}
+
+// The microphone test reports why no microphone started, naming the device and the stage, as
+// the helper said it (-10868 is a format the device's unit refused).
+func TestTheMicrophoneTestNamesTheDeviceAndStage(t *testing.T) {
+	m := recordHelper(t, `echo "hadron-mic: could not start the microphone Acme Virtual Audio (capture, start): no audio arrived within 3 seconds" >&2
+echo "hadron-mic: could not start the microphone Acme Virtual Audio (engine, engine start): The operation couldn't be completed. (com.apple.coreaudio.avfaudio error -10868.)" >&2
+echo "hadron-mic: could not start the microphone Acme Virtual Audio (capture, start): no audio arrived within 3 seconds; also tried MacBook Pro Microphone" >&2
+exit 1`)
+	l := CheckMic(context.Background(), m, 200*time.Millisecond, func(MicLevel) {})
+	if !l.Done || l.Sound || !strings.Contains(l.Error, "Acme Virtual Audio (capture, start)") || !strings.Contains(l.Error, "also tried MacBook Pro Microphone") {
+		t.Fatalf("check = %+v; want the device and stage named", l)
+	}
+}
+
+// A microphone that works reports sound and which device the helper opened (after a fallback).
+func TestTheMicrophoneTestSaysWhichMicrophoneItHeard(t *testing.T) {
+	m := recordHelper(t, `echo "hadron-mic: could not start the microphone Acme Virtual Audio (engine, format): the engine reports 48000 Hz, 2 channels; the device runs at 16000 Hz" >&2
+echo "@input MacBook Pro Microphone" >&2
+head -c 32000 /dev/urandom
+cat >/dev/null`)
+	var n int
+	l := CheckMic(context.Background(), m, 300*time.Millisecond, func(MicLevel) { n++ })
+	if !l.Done || !l.Sound || l.Error != "" || l.Input != "MacBook Pro Microphone" || n < 2 {
+		t.Fatalf("check = %+v after %d readings; want sound from the fallback microphone", l, n)
+	}
+}

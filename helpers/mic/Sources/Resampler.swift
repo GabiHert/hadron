@@ -7,6 +7,13 @@ final class Resampler {
     private var converter: AVAudioConverter?
     private var inFormat: AVAudioFormat?
 
+    /// Whether this format can be converted, checked before a tap is installed.
+    func canConvert(from format: AVAudioFormat) -> Bool {
+        AVAudioConverter(from: format, to: outFormat) != nil
+    }
+
+    private var reported = false
+
     func convert(_ buffer: AVAudioPCMBuffer) -> [Int16] {
         guard buffer.frameLength > 0 else { return [] }
         if inFormat != buffer.format {
@@ -14,7 +21,13 @@ final class Resampler {
             converter = AVAudioConverter(from: buffer.format, to: outFormat)
             converter?.downmix = true
         }
-        guard let converter = converter else { return [] }
+        guard let converter = converter else {
+            if !reported {
+                reported = true
+                FileHandle.standardError.write(Data("hadron-mic: no converter from \(buffer.format) to 16 kHz mono\n".utf8))
+            }
+            return []
+        }
         let ratio = outFormat.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
         guard let out = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: capacity) else { return [] }

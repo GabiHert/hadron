@@ -138,3 +138,18 @@ func lastHelperLine(stderr string) string {
 	}
 	return ""
 }
+
+// InputName is the microphone the helper opened ("@input <name>"), once it has exited.
+func (h *helperStream) InputName() string {
+	select {
+	case <-h.exited():
+	default:
+		return ""
+	}
+	for _, l := range strings.Split(h.stderr.String(), "\n") {
+		if strings.HasPrefix(l, "@input ") {
+			return strings.TrimSpace(strings.TrimPrefix(l, "@input "))
+		}
+	}
+	return ""
+}

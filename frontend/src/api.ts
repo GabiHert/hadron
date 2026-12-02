@@ -1141,7 +1141,10 @@ export interface MicLevel {
   peak: number;
   sound: boolean;
   done: boolean;
+  /** Why no microphone started: it names the device and the stage. */
   error?: string;
+  /** The microphone the helper opened (it may have fallen back from the chosen one). */
+  input?: string;
 }
 export const micTest = () => MicTest();
 export const micTestStop = () => MicTestStop();

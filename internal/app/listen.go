@@ -54,27 +54,19 @@ func (a *App) MicTest() error {
 		return errors.New("A conversation is using the microphone.")
 	}
 	a.MicTestStop()
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	// Room for the helper to try several microphones before the 5 s of listening.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	micCheck.mu.Lock()
 	micCheck.cancel = cancel
 	micCheck.mu.Unlock()
-	r, err := a.dict.dict.Mic.Start(ctx)
-	if err != nil {
+	if perm, err := (voice.HelperMic{Bin: helperPath("hadron-mic")}).Permission(ctx); err == nil && (perm == "denied" || perm == "restricted") {
 		cancel()
-		if errors.Is(err, voice.ErrMicDenied) {
-			return errors.New("macOS doesn't let Hadron use the microphone: allow it in System Settings → Privacy & Security → Microphone.")
-		}
-		return err
+		return errors.New("macOS doesn't let Hadron use the microphone: allow it in System Settings → Privacy & Security → Microphone.")
 	}
 	go func() {
 		defer cancel()
-		defer r.Close()
-		var last voice.MicLevel
-		voice.MeterMic(ctx, r, func(l voice.MicLevel) {
-			last = l
-			a.emit(eventMicLevel, l)
-		})
-		a.log.Info("microphone test", "input", actions.VoiceSettings(a.st).InputDevice, "sound", last.Sound, "peak", last.Peak)
+		last := voice.CheckMic(ctx, a.dict.dict.Mic, 5*time.Second, func(l voice.MicLevel) { a.emit(eventMicLevel, l) })
+		a.log.Info("microphone test", "chosen", actions.VoiceSettings(a.st).InputDevice, "input", last.Input, "sound", last.Sound, "peak", last.Peak, "error", last.Error)
 	}()
 	return nil
 }

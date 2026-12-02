@@ -65,22 +65,14 @@ default:
 
 guard allowed() else { fail("microphone permission is denied", 2) }
 
-let resampler = Resampler()
 let out = FileHandle.standardOutput
-let engine = openInput(chosen: deviceArg("--input"), bufferSize: 2048,
-                       event: { FileHandle.standardError.write(Data("@\($0)\n".utf8)) },
-                       log: { FileHandle.standardError.write(Data("hadron-mic: \($0)\n".utf8)) }) { buffer in
-    let samples = resampler.convert(buffer)
-    if samples.isEmpty { return }
-    samples.withUnsafeBufferPointer { p in
-        // Int16 is little-endian on Apple silicon, which is the wire format.
-        out.write(Data(buffer: p))
-    }
-}
+// Int16 little-endian, 16 kHz mono: the wire format.
+let mic = openInput(chosen: deviceArg("--input"), bufferSize: 2048,
+                    event: { FileHandle.standardError.write(Data("@\($0)\n".utf8)) },
+                    log: { FileHandle.standardError.write(Data("hadron-mic: \($0)\n".utf8)) }) { out.write($0) }
 
 func stop() -> Never {
-    engine.inputNode.removeTap(onBus: 0)
-    engine.stop()
+    mic.stop()
     exit(0)
 }
 

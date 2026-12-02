@@ -107,6 +107,11 @@ describe("microphone and speaker", () => {
     expect(screen.getByRole("combobox", { name: "Speaker" })).toBeInTheDocument();
     await user.selectOptions(mic, "Acme USB Mic");
     expect(mocks.voice_settings_set).toHaveBeenLastCalledWith({ input_device: "usb-1" });
+    // The microphone test is here too, and reports the stage that failed.
+    await user.click(screen.getByRole("button", { name: "Test microphone" }));
+    expect(mocks.micTest).toHaveBeenCalled();
+    act(() => fireMicLevel({ level: 0, peak: 0, sound: false, done: true, error: "could not start the microphone Acme USB Mic (capture, open): denied" }));
+    expect(screen.getByText(/Acme USB Mic \(capture, open\)/)).toBeInTheDocument();
   });
 });
 
@@ -230,12 +235,24 @@ describe("hearing problems", () => {
     const user = await app();
     await user.click(await screen.findByRole("button", { name: "Voice options" }));
     const pop = screen.getByRole("dialog", { name: "Voice options" });
-    await user.click(within(pop).getByRole("button", { name: "Test" }));
+    await user.click(within(pop).getByRole("button", { name: "Test microphone" }));
     expect(mocks.micTest).toHaveBeenCalled();
     act(() => fireMicLevel({ level: 0.5, peak: 0.5, sound: true, done: false }));
     expect(within(pop).getByRole("meter", { name: "Microphone level" })).toHaveAttribute("aria-valuenow", "50");
     act(() => fireMicLevel({ level: 0, peak: 0, sound: false, done: true }));
     expect(within(pop).getByText(/No sound from the microphone/)).toBeInTheDocument();
+  });
+
+  it("names the microphone it heard, and the device and stage when none started", async () => {
+    const user = await app();
+    await user.click(await screen.findByRole("button", { name: "Voice options" }));
+    const pop = screen.getByRole("dialog", { name: "Voice options" });
+    await user.click(within(pop).getByRole("button", { name: "Test microphone" }));
+    act(() => fireMicLevel({ level: 0.2, peak: 0.4, sound: true, done: true, input: "MacBook Pro Microphone" }));
+    expect(within(pop).getByText("Hadron hears your microphone (MacBook Pro Microphone).")).toBeInTheDocument();
+    await user.click(within(pop).getByRole("button", { name: "Test microphone" }));
+    act(() => fireMicLevel({ level: 0, peak: 0, sound: false, done: true, error: "could not start the microphone Acme Virtual Audio (engine, engine start): error -10868" }));
+    expect(within(pop).getByText(/Acme Virtual Audio \(engine, engine start\)/)).toBeInTheDocument();
   });
 
   it("shows the model's download on the orb when Hadron can't listen yet", async () => {
