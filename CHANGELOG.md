@@ -7,6 +7,10 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Added
+- Use the same workspace commands in Claude and Codex chats, including `/harness` and `/planner -feedback`, after installing the workspace adapters.
+- Choose the Codex launch profile for a card or planner to use the Codex CLI with Hadron chat, terminal, and board tools.
+
 ## [0.2.52] - 2026-12-02
 
 ### Fixed

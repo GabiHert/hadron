@@ -13,7 +13,7 @@ export function AdoptPlanner({ board, onClose }: { board: Board; onClose: () => 
   const [picked, setPicked] = useState<Adoptable | null>(null);
   const [busy, setBusy] = useState(false);
   const [profile, setProfile] = useState("");
-  const profiles = useProfiles(wsId, actions.toast);
+  const profiles = useProfiles(wsId, actions.toast).filter((p) => p.command.split("/").pop() !== "codex");
   useEffect(() => {
     if (!wsId) return;
     let alive = true;
@@ -30,7 +30,7 @@ export function AdoptPlanner({ board, onClose }: { board: Board; onClose: () => 
     if (!picked) return;
     setBusy(true);
     const out = await actions.run(() =>
-      api.planner_adopt({ workspace_id: ws.id, claude_session_id: picked.claude_session_id, ...(profile ? { launch_profile: profile } : {}), ...(picked.cwd ? { cwd: picked.cwd } : {}) }),
+      api.planner_adopt({ workspace_id: ws.id, claude_session_id: picked.claude_session_id, ...(profiles.some((p) => p.name === profile) ? { launch_profile: profile } : {}), ...(picked.cwd ? { cwd: picked.cwd } : {}) }),
     );
     setBusy(false);
     if (!out) return;
@@ -46,7 +46,7 @@ export function AdoptPlanner({ board, onClose }: { board: Board; onClose: () => 
           <label className="field">
             <span>Planner launch profile</span>
             <select className="in" aria-label="Adopted planner launch profile" value={profile} onChange={(e) => setProfile(e.target.value)}>
-              <ProfileOptions profiles={profiles} current={profile} />
+              <ProfileOptions profiles={profiles} current={profiles.some((p) => p.name === profile) ? profile : ""} />
             </select>
           </label>
           <ProfileGrant profile={profiles.find((p) => p.name === profile)} />

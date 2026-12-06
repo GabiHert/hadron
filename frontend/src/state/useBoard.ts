@@ -14,12 +14,17 @@ export interface WsData {
   profiles: LaunchProfile[];
 }
 
-/** The model a card runs and where it comes from, or null when none is chosen (Claude's own default). */
+export function isClaudeModel(id: string): boolean {
+  return /^(opus$|sonnet$|haiku$|claude-)/i.test(id);
+}
+
+/** The model a card runs and where it comes from, or null for the provider's default. */
 export function effectiveModel(card: Card, profiles: LaunchProfile[], ws: Workspace | null): { id: string; source: "card" | "launch profile" | "workspace default" } | null {
-  if (card.model) return { id: card.model, source: "card" };
   const lp = profiles.find((p) => p.name === card.launch_profile || p.id === card.launch_profile);
+  const codex = lp?.command.split("/").pop() === "codex";
+  if (card.model && (!codex || !isClaudeModel(card.model))) return { id: card.model, source: "card" };
   if (lp?.model) return { id: lp.model, source: "launch profile" };
-  if (ws?.default_model) return { id: ws.default_model, source: "workspace default" };
+  if (ws?.default_model && !codex) return { id: ws.default_model, source: "workspace default" };
   return null;
 }
 

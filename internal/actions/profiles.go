@@ -20,11 +20,11 @@ type LaunchProfileListIn struct {
 type LaunchProfileCreateIn struct {
 	WorkspaceID string            `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
 	Name        string            `json:"name" jsonschema:"the profile name, unique in the workspace"`
-	Command     string            `json:"command,omitempty" jsonschema:"the program to run; defaults to claude. Hadron adds its prompt and MCP flags only when this is claude"`
+	Command     string            `json:"command,omitempty" jsonschema:"the program to run; defaults to claude. Hadron adds its prompt and MCP flags for claude and codex"`
 	Args        []string          `json:"args,omitempty" jsonschema:"extra arguments, after Hadron's own"`
 	FirstPrompt string            `json:"first_prompt,omitempty" jsonschema:"typed into the session once it is ready; may use {{nick}}, {{key}} and {{title}}. Empty means none"`
 	Env         map[string]string `json:"env,omitempty" jsonschema:"extra environment variables"`
-	Model       string            `json:"model,omitempty" jsonschema:"the Claude model for sessions of this profile (opus, sonnet, haiku or a full model name), unless their card names one"`
+	Model       string            `json:"model,omitempty" jsonschema:"the model ID accepted by the profile’s CLI, unless their card names one"`
 	Prompt      string            `json:"prompt,omitempty" jsonschema:"extra instructions added to the system prompt of every session that uses this profile, after the workspace prompt; may use {{variables}}"`
 	Worktree    bool              `json:"worktree,omitempty" jsonschema:"run each card in its own git worktree at <root>/.hadron-worktrees/<nick> on branch hadron/<nick>, when the workspace root is a git repository"`
 }
@@ -48,7 +48,7 @@ type LaunchProfileIDIn struct {
 }
 
 func registerLaunchProfiles(r *Registry) {
-	Register(r, Spec{Name: "launch_profile_list", Description: "List a workspace's launch profiles: saved recipes for how a session starts (command, arguments, first prompt, environment). Every workspace starts with brief, orchestrate and plain."},
+	Register(r, Spec{Name: "launch_profile_list", Description: "List a workspace's launch profiles: saved recipes for how a session starts (command, arguments, first prompt, environment). Every workspace starts with brief, orchestrate, plain and codex."},
 		func(ctx context.Context, c *Call, in LaunchProfileListIn) ([]domain.LaunchProfile, error) {
 			w, err := c.Workspace(in.WorkspaceID)
 			if err != nil {

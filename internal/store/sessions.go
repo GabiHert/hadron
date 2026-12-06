@@ -10,14 +10,14 @@ import (
 // Sessions is the repo for PTY sessions.
 type Sessions struct{ s *Store }
 
-const sessCols = `id, created_at, updated_at, workspace_id, card_id, kind, command, cwd, pid, status, exit_code, claude_session_id, started_at, ended_at, restore, working, asleep`
+const sessCols = `id, created_at, updated_at, workspace_id, card_id, kind, command, cwd, pid, status, exit_code, claude_session_id, started_at, ended_at, restore, working, asleep, codex_thread_id`
 
 func scanSession(r scanner) (domain.Session, error) {
 	var x domain.Session
 	var cr, up, st string
 	var card, ended sql.NullString
 	var restore, working, asleep int
-	err := r.Scan(&x.ID, &cr, &up, &x.WorkspaceID, &card, &x.Kind, &x.Command, &x.Cwd, &x.PID, &x.Status, &x.ExitCode, &x.ClaudeSessionID, &st, &ended, &restore, &working, &asleep)
+	err := r.Scan(&x.ID, &cr, &up, &x.WorkspaceID, &card, &x.Kind, &x.Command, &x.Cwd, &x.PID, &x.Status, &x.ExitCode, &x.ClaudeSessionID, &st, &ended, &restore, &working, &asleep, &x.CodexThreadID)
 	x.CreatedAt, x.UpdatedAt, x.StartedAt = parseTS(cr), parseTS(up), parseTS(st)
 	x.CardID = card.String
 	x.Restore = restore == 1
@@ -36,8 +36,8 @@ func (r *Sessions) Create(x *domain.Session) error {
 	if x.Status == "" {
 		x.Status = "running"
 	}
-	_, err := r.s.q.Exec(`INSERT INTO sessions (`+sessCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		x.ID, ts(x.CreatedAt), ts(x.UpdatedAt), x.WorkspaceID, nullable(x.CardID), x.Kind, x.Command, x.Cwd, x.PID, x.Status, x.ExitCode, x.ClaudeSessionID, ts(x.StartedAt), tsPtr(x.EndedAt), b2i(x.Restore), b2i(x.Working), b2i(x.Asleep))
+	_, err := r.s.q.Exec(`INSERT INTO sessions (`+sessCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		x.ID, ts(x.CreatedAt), ts(x.UpdatedAt), x.WorkspaceID, nullable(x.CardID), x.Kind, x.Command, x.Cwd, x.PID, x.Status, x.ExitCode, x.ClaudeSessionID, ts(x.StartedAt), tsPtr(x.EndedAt), b2i(x.Restore), b2i(x.Working), b2i(x.Asleep), x.CodexThreadID)
 	return mapErr(err)
 }
 

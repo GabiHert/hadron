@@ -91,7 +91,7 @@ func SeedWorkspace(tx *store.Store, ws domain.Workspace, cols []ColumnSpec) ([]d
 	return created, nil
 }
 
-// DefaultLaunchProfiles are the three recipes every workspace starts with (spec section 4 and the
+// DefaultLaunchProfiles are the recipes every workspace starts with (spec section 4 and the
 // prototype's New session dialog). A first prompt may use {{nick}}, {{key}} (the key, else the
 // nickname) and {{title}}.
 func DefaultLaunchProfiles(workspaceID string) []domain.LaunchProfile {
@@ -99,13 +99,14 @@ func DefaultLaunchProfiles(workspaceID string) []domain.LaunchProfile {
 		{WorkspaceID: workspaceID, Name: "brief", Command: "claude", FirstPrompt: "/brief {{nick}}"},
 		{WorkspaceID: workspaceID, Name: "orchestrate", Command: "claude", FirstPrompt: "/orchestrate {{key}}"},
 		{WorkspaceID: workspaceID, Name: "plain", Command: "claude"},
+		{WorkspaceID: workspaceID, Name: "codex", Command: "codex"},
 	}
 }
 
 // launchProfilesSeededKey marks that existing workspaces got their default launch profiles.
 const launchProfilesSeededKey = "launch_profiles_seeded"
 
-// BackfillLaunchProfiles gives workspaces made before launch profiles existed their three defaults,
+// BackfillLaunchProfiles gives workspaces made before launch profiles existed their defaults,
 // once. It never runs again, so deleting a profile stays deleted.
 func BackfillLaunchProfiles(st *store.Store) error {
 	if _, err := st.Settings.Get(launchProfilesSeededKey); err == nil {
@@ -121,7 +122,7 @@ func BackfillLaunchProfiles(st *store.Store) error {
 			if err != nil {
 				return err
 			}
-			if len(existing) > 0 {
+			if len(existing) != 0 {
 				continue
 			}
 			for _, p := range DefaultLaunchProfiles(ws.ID) {

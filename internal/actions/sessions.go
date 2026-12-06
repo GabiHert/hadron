@@ -626,7 +626,7 @@ func sendTo(c *Call, workspaceID string, card *domain.Card, text string, enter *
 	if err != nil {
 		return SessionStatus{}, err
 	}
-	if err := t.Live.Send(text, enter == nil || *enter); err != nil {
+	if err := t.Send(text, enter == nil || *enter); err != nil {
 		return SessionStatus{}, err
 	}
 	return statusOf(card, workspaceID, t), nil
@@ -649,7 +649,7 @@ func sendWhenReady(ctx context.Context, c *Call, workspaceID string, card *domai
 			if err != nil {
 				return SessionStatus{}, fmt.Errorf("nothing was typed into card %q: %v", card.Nick, err)
 			}
-			if err := woke.Live.Send(text, enter == nil || *enter); err != nil {
+			if err := woke.Send(text, enter == nil || *enter); err != nil {
 				return SessionStatus{}, err
 			}
 			return statusOf(card, workspaceID, woke), nil
@@ -669,7 +669,7 @@ func sendWhenReady(ctx context.Context, c *Call, workspaceID string, card *domai
 		}
 		return SessionStatus{}, err
 	}
-	if err := t.Live.Send(text, enter == nil || *enter); err != nil {
+	if err := t.Send(text, enter == nil || *enter); err != nil {
 		return SessionStatus{}, err
 	}
 	return statusOf(card, workspaceID, t), nil

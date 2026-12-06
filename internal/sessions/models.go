@@ -95,20 +95,23 @@ const (
 // where the model came from.
 func ResolveModel(ws domain.Workspace, card *domain.Card, profile domain.LaunchProfile) (model, source string) {
 	if card == nil {
-		if ws.PlannerModel != "" {
+		if ws.PlannerModel != "" && (!IsCodex(profile.Command) || !isClaudeModel(ws.PlannerModel)) {
 			return ws.PlannerModel, ModelFromPlanner
 		}
-		if ws.DefaultModel != "" {
+		if IsCodex(profile.Command) && profile.Model != "" {
+			return profile.Model, ModelFromProfile
+		}
+		if ws.DefaultModel != "" && !IsCodex(profile.Command) {
 			return ws.DefaultModel, ModelFromWorkspace
 		}
 		return "", ModelFromNone
 	}
 	switch {
-	case card.Model != "":
+	case card.Model != "" && (!IsCodex(profile.Command) || !isClaudeModel(card.Model)):
 		return card.Model, ModelFromCard
 	case profile.Model != "":
 		return profile.Model, ModelFromProfile
-	case ws.DefaultModel != "":
+	case ws.DefaultModel != "" && !IsCodex(profile.Command):
 		return ws.DefaultModel, ModelFromWorkspace
 	}
 	return "", ModelFromNone
@@ -118,10 +121,22 @@ func ResolveModel(ws domain.Workspace, card *domain.Card, profile domain.LaunchP
 // following the card's launch profile.
 func ModelFor(st *store.Store, ws domain.Workspace, card *domain.Card) (model, source string) {
 	var profile domain.LaunchProfile
-	if card != nil && card.LaunchProfile != "" {
-		if p, err := FindProfile(st, ws.ID, card.LaunchProfile); err == nil {
+	ref := PlannerProfileName(st, ws.ID)
+	if card != nil {
+		ref = card.LaunchProfile
+	}
+	if ref != "" {
+		if p, err := FindProfile(st, ws.ID, ref); err == nil {
 			profile = p
 		}
 	}
 	return ResolveModel(ws, card, profile)
+}
+
+func isClaudeModel(id string) bool {
+	switch strings.ToLower(id) {
+	case "opus", "sonnet", "haiku":
+		return true
+	}
+	return strings.HasPrefix(strings.ToLower(id), "claude-")
 }

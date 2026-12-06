@@ -114,7 +114,7 @@ func ReapOrphans(st *store.Store, ops ProcOps, self int, logf func(msg string, k
 // isSessionProcess says whether a command line is the session's claude: it names the session's
 // MCP config file, or --session-id / --resume with its Claude session id.
 func isSessionProcess(id, claudeID, cmd string) bool {
-	if id != "" && strings.Contains(cmd, id+".mcp.json") {
+	if id != "" && (strings.Contains(cmd, id+".mcp.json") || strings.Contains(cmd, id+".codex-thread-id")) {
 		return true
 	}
 	return claudeID != "" && strings.Contains(cmd, claudeID)

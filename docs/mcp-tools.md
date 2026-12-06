@@ -329,7 +329,7 @@ Read what changed in Hadron: the notes of the running version (or of the version
 
 ### `chat_command`
 
-Send a Claude Code slash command (such as /compact or /model sonnet) from a chat straight to the terminal of that channel's session: a card's channel types it into the card's session, the planner channel into the planner, then presses Enter, as session_send and planner_send do. It is never relayed to the planner as a chat line. The command is stored on the channel as a kind: command message. The text must start with one /; it fails, and stores nothing, when the session is not running; a card session that sleeps is woken first. User-only: see mcp.user_actions.
+Send a CLI slash command (such as /compact) from a chat straight to the terminal of that channel's session: a card's channel types it into the card's session, the planner channel into the planner, then presses Enter, as session_send and planner_send do. It is never relayed to the planner as a chat line. The command is stored on the channel as a kind: command message. The text must start with one /; it fails, and stores nothing, when the session is not running; a card session that sleeps is woken first. User-only: see mcp.user_actions.
 
 *changes data*
 
@@ -1235,11 +1235,11 @@ Create a launch profile.
 |---|---|---|---|
 | `workspace_id` | string | no | the workspace; defaults to the active one |
 | `name` | string | yes | the profile name, unique in the workspace |
-| `command` | string | no | the program to run; defaults to claude. Hadron adds its prompt and MCP flags only when this is claude |
+| `command` | string | no | the program to run; defaults to claude. Hadron adds its prompt and MCP flags for claude and codex |
 | `args` | array | no | extra arguments, after Hadron's own |
 | `first_prompt` | string | no | typed into the session once it is ready; may use {{nick}}, {{key}} and {{title}}. Empty means none |
 | `env` | object | no | extra environment variables |
-| `model` | string | no | the Claude model for sessions of this profile (opus, sonnet, haiku or a full model name), unless their card names one |
+| `model` | string | no | the model ID accepted by the profile’s CLI, unless their card names one |
 | `prompt` | string | no | extra instructions added to the system prompt of every session that uses this profile, after the workspace prompt; may use {{variables}} |
 | `worktree` | boolean | no | run each card in its own git worktree at <root>/.hadron-worktrees/<nick> on branch hadron/<nick>, when the workspace root is a git repository |
 
@@ -1255,7 +1255,7 @@ Delete a launch profile. Cards that named it must pick another before their next
 
 ### `launch_profile_list`
 
-List a workspace's launch profiles: saved recipes for how a session starts (command, arguments, first prompt, environment). Every workspace starts with brief, orchestrate and plain.
+List a workspace's launch profiles: saved recipes for how a session starts (command, arguments, first prompt, environment). Every workspace starts with brief, orchestrate, plain and codex.
 
 *reads*
 
@@ -2092,7 +2092,7 @@ List the Claude Code conversations on this Mac that could be brought into Hadron
 
 ### `session_commands_list`
 
-List the slash commands a card's session or the planner can run, for the chat composer's / menu: Claude Code's built-ins, the project's .claude/commands/**/*.md (a subfolder makes ns:cmd), the user's ~/.claude/commands, and user-invocable skills (.claude/skills/*/SKILL.md) of both. Each has a name (without the slash), a description, a source (built-in, project or user) and a kind (command or skill). The project folder is the card's working folder (its worktree when it runs in one, else its cwd, else the workspace root), or the planner's. Read-only.
+List the slash commands a card's session or the planner can run, for the chat composer's / menu: For Codex this lists workspace skills and shared command adapters. For Claude Code it lists built-ins, the project's .claude/commands/**/*.md (a subfolder makes ns:cmd), the user's ~/.claude/commands, and user-invocable skills (.claude/skills/*/SKILL.md) of both. Each has a name (without the slash), a description, a source (built-in, project or user) and a kind (command or skill). The project folder is the card's working folder (its worktree when it runs in one, else its cwd, else the workspace root), or the planner's. Read-only.
 
 *reads*
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
 import type { PlannerPolicy, PlannerPolicyInfo } from "../api";
-import type { Board } from "../state/useBoard";
+import { isClaudeModel, type Board } from "../state/useBoard";
 import { useSessionStatus } from "../state/useSessionStatus";
 import { AdoptPlanner } from "./AdoptPlanner";
 import { ModelOptions, useModels } from "./ModelsTab";
@@ -95,6 +95,9 @@ export function PlannerTab({ board }: { board: Board }) {
     }
   };
   const running = !!status?.running;
+  const codex = profiles.find((p) => p.name === profile)?.command.split("/").pop() === "codex";
+  const model = modelInfo?.planner_model ?? "";
+  const selectedModel = codex && isClaudeModel(model) ? "" : model;
   return (
     <div className="stack">
       <h3 className="cap">Planner · {ws.name}</h3>
@@ -123,11 +126,11 @@ export function PlannerTab({ board }: { board: Board }) {
       <h3 className="cap">Planner model</h3>
       <label className="field">
         <span>Model</span>
-        <select className="in" aria-label="Planner model" value={modelInfo?.planner_model ?? ""} onChange={(e) => void setModel(e.target.value)}>
-          <option value="">Claude's own default</option>
-          <ModelOptions models={modelInfo?.models ?? []} current={modelInfo?.planner_model ?? ""} />
+        <select className="in" aria-label="Planner model" value={selectedModel} onChange={(e) => void setModel(e.target.value)}>
+          <option value="">{codex ? "Codex default" : "Claude's own default"}</option>
+          <ModelOptions models={(modelInfo?.models ?? []).filter((m) => !codex || !isClaudeModel(m.id))} current={selectedModel} />
         </select>
-        <span className="hint">Typed as /model into the running planner, or used when it next starts.</span>
+        <span className="hint">{codex ? "Applies when the planner next starts." : "Typed as /model into the running planner, or used when it next starts."}</span>
       </label>
 
       <h3 className="cap">Autostart</h3>

@@ -589,7 +589,7 @@ func TestCommandNotFoundFailsStartButNotCardCreate(t *testing.T) {
 func TestUnknownLaunchProfileRollsBackCardCreate(t *testing.T) {
 	h := newSessionHarness(t, false)
 	w := h.workspace("W")
-	h.fails("card_create", m{"workspace_id": w.ID, "nick": "nope", "launch_profile": "ghost"}, `launch profile "ghost" does not exist`, "brief, orchestrate, plain")
+	h.fails("card_create", m{"workspace_id": w.ID, "nick": "nope", "launch_profile": "ghost"}, `launch profile "ghost" does not exist`, "brief, codex, orchestrate, plain")
 	if got := h.cards(m{"workspace_id": w.ID}); len(got) != 0 {
 		t.Fatalf("the failed create left cards behind: %s", nicks(got))
 	}
@@ -619,7 +619,7 @@ func TestLaunchProfilesAreSeededAndEditable(t *testing.T) {
 	for _, p := range list {
 		got[p.Name] = p
 	}
-	if len(list) != 3 || got["brief"].FirstPrompt != "/brief {{nick}}" || got["orchestrate"].FirstPrompt != "/orchestrate {{key}}" ||
+	if len(list) != 4 || got["codex"].Command != "codex" || got["brief"].FirstPrompt != "/brief {{nick}}" || got["orchestrate"].FirstPrompt != "/orchestrate {{key}}" ||
 		got["plain"].FirstPrompt != "" || got["plain"].Command != "claude" {
 		t.Fatalf("seeded profiles = %+v", list)
 	}
@@ -675,8 +675,8 @@ func TestBackfillGivesOldWorkspacesTheirProfilesOnce(t *testing.T) {
 	if err := board.BackfillLaunchProfiles(st); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(mustProfiles(t, st, w.ID)); n != 3 {
-		t.Fatalf("after backfill: %d profiles, want 3", n)
+	if n := len(mustProfiles(t, st, w.ID)); n != 4 {
+		t.Fatalf("after backfill: %d profiles, want 4", n)
 	}
 	for _, p := range mustProfiles(t, st, w.ID) {
 		_ = st.LaunchProfiles.Delete(p.ID)

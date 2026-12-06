@@ -215,6 +215,7 @@ export interface Session {
   status: "running" | "exited";
   exit_code: number;
   claude_session_id: string;
+  codex_thread_id?: string;
   started_at: string;
   ended_at: string | null;
   /** Hadron stopped it to save memory; the next message resumes its conversation */

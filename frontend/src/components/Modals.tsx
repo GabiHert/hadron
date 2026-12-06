@@ -22,7 +22,7 @@ import type { ReactNode } from "react";
 import * as api from "../api";
 import type { Adoptable, Column, LaunchProfile } from "../api";
 import { ROLES, SWATCHES, slug, tildePath } from "../lib";
-import type { Board } from "../state/useBoard";
+import { isClaudeModel, type Board } from "../state/useBoard";
 import { formatVersion } from "./Header";
 import { Icon } from "./ui";
 import { AdoptList, nickFrom } from "./AdoptList";
@@ -176,8 +176,8 @@ export function profileLabel(p: LaunchProfile): string {
 /** The one-line explanation under the picker: what Hadron will run and type. */
 export function profileExplanation(p: LaunchProfile | undefined, nick: string, key: string): string {
   if (!p) return "claude --append-system-prompt <hadron session prompt>";
-  const isClaude = p.command.split("/").pop() === "claude";
-  const base = isClaude ? `${p.command} --mcp-config <hadron mcp.json> --append-system-prompt <hadron session prompt>` : p.command;
+  const runtime = p.command.split("/").pop();
+  const base = runtime === "codex" ? `${p.command} with Hadron tools and session instructions` : runtime === "claude" ? `${p.command} --mcp-config <hadron mcp.json> --append-system-prompt <hadron session prompt>` : p.command;
   const first = p.first_prompt
     .replace(/\{\{nick\}\}/g, nick || "{nick}")
     .replace(/\{\{key\}\}/g, key || nick || "{key}")
@@ -230,6 +230,7 @@ export function NewSession({ board, onClose, columnId }: { board: Board; onClose
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ws?.id]);
   const chosen = profiles.find((p) => p.name === profile);
+  const codex = chosen?.command.split("/").pop() === "codex";
   const submit = async () => {
     setBusy(true);
     const card = await board.actions.createCard({ nick, key: key.trim() || undefined, column_id: col || undefined, launch_profile: profile || undefined, ...(cardPrompt.trim() ? { prompt: cardPrompt } : {}), ...(model ? { model } : {}), ...(folder.trim() ? { cwd: folder.trim() } : {}) });
@@ -251,7 +252,7 @@ export function NewSession({ board, onClose, columnId }: { board: Board; onClose
               <label className="field"><span>Key (optional)</span><input id="ad-key" className="in mono" value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} placeholder="ACME-550" /></label>
               <label className="field"><span>Launch profile</span>
                 <select id="ad-prof" className="in" aria-label="Adopt launch profile" value={adoptProfile} onChange={(e) => setAdoptProfile(e.target.value)}>
-                  <ProfileOptions profiles={profiles} current={adoptProfile} />
+                  <ProfileOptions profiles={profiles.filter((p) => p.command.split("/").pop() !== "codex")} current={adoptProfile} />
                 </select>
               </label>
               <label className="field"><span>Column</span>
@@ -275,7 +276,7 @@ export function NewSession({ board, onClose, columnId }: { board: Board; onClose
           </label>
           <label className="field">
             <span>Launch profile <span className="hint" style={{ fontWeight: 400 }}>· a saved recipe for how the session starts: command, model, first prompt, env, MCP servers, worktree</span></span>
-            <select id="ns-prof" className="in" value={profile} onChange={(e) => setProfile(e.target.value)}>
+            <select id="ns-prof" className="in" value={profile} onChange={(e) => { setProfile(e.target.value); setModel(""); }}>
               {profiles.length === 0 ? <option value="">Plain claude, no first prompt</option> : null}
               {profiles.map((p) => <option key={p.id} value={p.name}>{profileLabel(p)}</option>)}
             </select>
@@ -288,8 +289,8 @@ export function NewSession({ board, onClose, columnId }: { board: Board; onClose
           <label className="field">
             <span>Model</span>
             <select id="ns-model" className="in" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
-              <option value="">Default</option>
-              {(modelInfo?.models ?? []).map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
+              <option value="">{codex ? "Codex default" : "Default"}</option>
+              {(modelInfo?.models ?? []).filter((m) => !codex || !isClaudeModel(m.id)).map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
             </select>
           </label>
           <label className="field">

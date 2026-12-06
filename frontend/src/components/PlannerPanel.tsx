@@ -104,7 +104,7 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
         <SessionTerminal
           label="planner"
           status={status}
-          foot="claude · planner · typing here skips the chat"
+          foot={`${status?.session?.command.split("/").pop() || "claude"} · planner · typing here skips the chat`}
           onStart={() => void actions.run(() => api.planner_start({ workspace_id: ws.id }))}
           onRestart={() => void actions.run(() => api.planner_restart({ workspace_id: ws.id }))}
           onShiftEscape={isFull ? () => void actions.setFullscreen("") : undefined}

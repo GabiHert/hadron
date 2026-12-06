@@ -4,7 +4,7 @@
 
 # Hadron
 
-**A native macOS board where every card is a Claude Code session, and one planner runs them all.**
+**A native macOS board for Claude Code and Codex sessions, with one planner to coordinate them.**
 
 [![Latest release](https://img.shields.io/github/v/release/GabiHert/hadron?label=release&color=5b7cfa)](https://github.com/GabiHert/hadron/releases/latest)
 [![macOS 14+ on Apple silicon](https://img.shields.io/badge/macOS-14%2B%20%C2%B7%20Apple%20silicon-2fbf8f?logo=apple&logoColor=white)](#install)
@@ -14,12 +14,11 @@
 
 </div>
 
-Hadron is a desktop app for running many Claude Code sessions at once without losing track of them.
-You put work on a kanban board, each card starts its own `claude` session, and a planner session
+Hadron is a desktop app for running Claude Code and Codex sessions side by side.
+You put work on a kanban board, each card starts its own session, and a planner session
 keeps the board current, relays your messages and brings you only the decisions that need you.
 
-- **The board.** Each workspace has a board with columns you name. A card is one Claude Code session
-  that Hadron starts, owns and resumes.
+- **The board.** Each workspace has a board with columns you name. Hadron starts and resumes each card’s session according to its launch profile.
 - **The planner.** One planner session per workspace proxies every chat: you talk to the planner, and
   the planner talks to the sessions.
 - **The window.** The board sits in the middle, the planner panel on the left and the card panel on
@@ -112,9 +111,33 @@ The card panel has a **Chat** view and a **Terminal** view.
 - **Sessions survive restarts.** After Hadron restarts or updates, running sessions resume their
   conversations: the planner first, then the cards. A session you stopped stays stopped.
 
+### Codex sessions
+
+Install the Codex CLI and sign in with `codex login`. Select the **Codex** launch profile
+in **New session** to put a Codex chat on the board. Each card chooses its own profile, so the same board can run Claude Code and Codex together. To run the workspace planner with
+Codex, choose that profile in **Settings → Planner**, then start or restart the planner.
+Hadron configures its board tools for each session. Use **Chat** for planner-mediated
+messages and **Terminal** to interact directly with Codex or respond to its CLI prompts, including requests to allow a Hadron tool.
+Hadron can resume a Codex conversation after the CLI has completed a turn and reported
+its thread ID.
+
+### Shared workspace assets
+
+From this checkout, run `python3 scripts/sync-workspace-assets.py /path/to/workspace`
+to install the shared authoring rule and adapt the workspace’s Claude skills, agents
+and commands for Codex. Run it for each distinct working folder used by your cards
+or planner. Review and commit the generated files with the workspace so new worktrees
+inherit them. Both providers then maintain the definitions under `.claude/`. Run
+`python3 scripts/sync-workspace-assets.py --check` inside the workspace to check parity.
+
+In Hadron chat, use `/harness` to change workspace assets and `/planner -feedback <text>`
+to give feedback. In a direct Codex terminal, use `$command-harness` and
+`$command-planner -feedback <text>`. Start a fresh CLI session after adding assets
+so the provider discovers them. Tool availability and approvals follow each CLI’s configuration.
+
 ### The planner
 
-The planner is a Claude Code session with Hadron's tools. You talk to it in the left panel, and it
+The planner is a Claude Code or Codex session with Hadron's tools. You talk to it in the left panel, and it
 creates cards, starts and stops sessions, relays your messages, reads session screens, edits rules
 and the dashboard, and posts widgets, such as the pull-request table in the screenshot above.
 

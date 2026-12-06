@@ -872,7 +872,7 @@ func (s *Service) WakeAndSend(workspaceID, cardID, text string) {
 	defer cancel()
 	t, err := s.Wake(ctx, workspaceID, cardID)
 	if err == nil {
-		err = t.Live.Send(text, true)
+		err = t.Send(text, true)
 	}
 	if err != nil {
 		s.cfg.Log.Warn("wake and send", "card", cardID, "error", err.Error())

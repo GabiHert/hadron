@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/GabiHert/hadron/internal/complete"
 	"github.com/GabiHert/hadron/internal/dlog"
 	"github.com/GabiHert/hadron/internal/domain"
 	"github.com/GabiHert/hadron/internal/pty"
@@ -210,15 +211,21 @@ func (s *Service) Prepare(tx *store.Store, req Request) (domain.Session, func(),
 		return domain.Session{}, nil, err
 	}
 	command := profile.Command
-	if v := s.setting(tx, SettingCommand); v != "" {
+	if v := s.setting(tx, SettingCommand); v != "" && !IsCodex(command) {
 		command = v
 	}
 	if command == "" {
 		command = "claude"
 	}
 	env := s.baseEnv()
+	for k, v := range profile.Env {
+		env = withEnv(env, k+"="+v)
+	}
 	if req.Strict && !strings.Contains(command, "/") {
 		if _, err := pty.LookPath(env, command); err != nil {
+			if IsCodex(command) {
+				return domain.Session{}, nil, fmt.Errorf("%s was not found on PATH. Install it, or use its full path in the launch profile", command)
+			}
 			return domain.Session{}, nil, fmt.Errorf("%s was not found on PATH. Install it, or set the setting session.command to its full path", command)
 		}
 	}
@@ -245,13 +252,17 @@ func (s *Service) Prepare(tx *store.Store, req Request) (domain.Session, func(),
 		resume = prev.ClaudeSessionID
 		row.ClaudeSessionID = resume
 	}
+	if prevErr == nil && !req.Fresh && IsCodex(command) && IsCodex(prev.Command) {
+		resume = codexThread(s.cfg.Home, prev)
+		row.CodexThreadID = resume
+	}
 	row.ID = uuid.NewString() // known before the row exists, so nothing fallible follows the insert
 	// Every claude launch has a conversation id Hadron knows: a fresh one is given to claude with
 	// --session-id and stored, so a restart can always resume it. Claude writes the transcript only
 	// after the first message, so an id whose transcript is missing (it was never used) cannot be
 	// resumed: it is given to claude again with --session-id, keeping the same id.
 	newConversation := ""
-	if resume != "" && !HasConversation(ClaudeConfigDir(), cwd, resume) {
+	if isClaude(command) && resume != "" && !HasConversation(ClaudeConfigDir(), cwd, resume) {
 		s.cfg.Log.Debug("no transcript for the stored conversation, starting it again with the same id", "session", resume, "cwd", cwd)
 		newConversation, resume = resume, ""
 	}
@@ -264,9 +275,12 @@ func (s *Service) Prepare(tx *store.Store, req Request) (domain.Session, func(),
 	if err != nil {
 		return row, nil, err
 	}
-	cfgPath, err := s.writeMCPConfig(tx, row.ID)
-	if err != nil {
-		return row, nil, err
+	var cfgPath string
+	if !IsCodex(command) {
+		cfgPath, err = s.writeMCPConfig(tx, row.ID)
+		if err != nil {
+			return row, nil, err
+		}
 	}
 	args := []string{}
 	if isClaude(command) {
@@ -283,17 +297,23 @@ func (s *Service) Prepare(tx *store.Store, req Request) (domain.Session, func(),
 			profileArgs = dropModelArg(profileArgs) // the model setting wins; never pass --model twice
 		}
 		args = append(args, profileArgs...)
+	} else if IsCodex(command) {
+		model, _ := ResolveModel(ws, card, profile)
+		args, env, err = s.codexOptions(tx, row, profile, model, prompt, resume, env)
+		if err != nil {
+			return row, nil, err
+		}
 	} else {
 		args = append(args, profile.Args...)
 	}
 
 	env = withEnv(env, "HADRON_SESSION_ID="+row.ID, "HADRON_WORKSPACE_ID="+ws.ID, "HADRON_CARD_ID="+cardID)
-	for k, v := range profile.Env {
-		env = withEnv(env, k+"="+v)
-	}
 	first := ""
 	if card != nil && resume == "" {
 		first = renderFirstPrompt(profile.FirstPrompt, *card)
+		if IsCodex(command) {
+			first = complete.CodexInput(row.Cwd, first)
+		}
 	}
 	if req.Handoff != "" {
 		first = req.Handoff
@@ -366,12 +386,12 @@ func (s *Service) launch(row domain.Session, cardID, prevID string, old *pty.Ses
 	s.changed(row.WorkspaceID, "sessions")
 	switch {
 	case first != "" && nudge:
-		go s.deliverNudge(row.ID, ps, first)
+		go s.deliverNudge(row.ID, row.Command, ps, first)
 	case first != "":
 		if cardID != "" {
 			first = s.WithCardFooter(row.WorkspaceID, first)
 		}
-		go s.deliverFirstPrompt(ps, first)
+		go s.deliverFirstPrompt(row.Command, ps, first)
 	}
 }
 
@@ -409,8 +429,12 @@ func ScreenShowsInput(screen string) bool {
 
 // deliverFirstPrompt types the first prompt once Claude shows its input box, or after the delay,
 // whichever comes first.
-func (s *Service) deliverFirstPrompt(ps *pty.Session, text string) {
-	deadline := time.After(s.cfg.FirstPromptDelay)
+func (s *Service) deliverFirstPrompt(command string, ps *pty.Session, text string) {
+	delay := s.cfg.FirstPromptDelay
+	if IsCodex(command) {
+		delay = s.cfg.ReadyTimeout
+	}
+	deadline := time.After(delay)
 	tick := time.NewTicker(40 * time.Millisecond)
 	defer tick.Stop()
 wait:
@@ -419,9 +443,12 @@ wait:
 		case <-ps.Done():
 			return
 		case <-deadline:
+			if IsCodex(command) {
+				return // authentication or project trust may still be waiting for the user
+			}
 			break wait
 		case <-tick.C:
-			if ScreenShowsInput(ps.Screen(0, false)) {
+			if sessionShowsInput(command, ps.Screen(0, false)) {
 				break wait
 			}
 		}
@@ -521,6 +548,9 @@ func (s *Service) Find(st *store.Store, workspaceID, cardID string) (Target, err
 	}
 	if err != nil {
 		return Target{}, err
+	}
+	if IsCodex(row.Command) {
+		row.CodexThreadID = codexThread(s.cfg.Home, row)
 	}
 	t := Target{Row: row}
 	if ps, ok := s.pty.Get(row.ID); ok {
@@ -750,7 +780,7 @@ func dropModelArg(args []string) []string {
 	return out
 }
 
-// IsClaude says whether command is the claude CLI, the only program Hadron gives its prompt and model flags, and types slash commands into.
+// IsClaude says whether command is the claude CLI, which accepts Claude-specific flags and slash commands.
 func IsClaude(command string) bool { return filepath.Base(command) == "claude" }
 func isClaude(command string) bool { return IsClaude(command) }
 
@@ -783,7 +813,7 @@ func withEnv(env []string, set ...string) []string {
 func RedactArgs(args []string) []string {
 	out := make([]string, len(args))
 	for i, a := range args {
-		if i > 0 && args[i-1] == "--append-system-prompt" {
+		if i > 0 && (args[i-1] == "--append-system-prompt" || (args[i-1] == "-c" && strings.HasPrefix(a, "developer_instructions="))) {
 			out[i] = fmt.Sprintf("<prompt %d chars>", len([]rune(a)))
 			continue
 		}
@@ -825,26 +855,26 @@ func (s *Service) WaitReady(ctx context.Context, row domain.Session, ps *pty.Ses
 		return nil
 	}
 	deadline := row.StartedAt.Add(s.cfg.ReadyTimeout)
-	if row.StartedAt.IsZero() || !time.Now().Before(deadline) {
+	if !IsCodex(row.Command) && (row.StartedAt.IsZero() || !time.Now().Before(deadline)) {
 		return nil // an established session: its screen may show anything (a dialog, a pager)
 	}
 	tick := time.NewTicker(40 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if ScreenShowsInput(ps.Screen(0, false)) {
+		if sessionShowsInput(row.Command, ps.Screen(0, false)) {
 			s.mu.Lock()
 			s.ready[row.ID] = true
 			s.mu.Unlock()
 			return nil
 		}
 		if !time.Now().Before(deadline) {
-			return fmt.Errorf("%w: Claude's prompt did not show within %s of the session starting", ErrNotReady, s.cfg.ReadyTimeout)
+			return fmt.Errorf("%w: the session prompt did not show within %s of the session starting", ErrNotReady, s.cfg.ReadyTimeout)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ps.Done():
-			return fmt.Errorf("%w: the session ended before Claude was ready", ErrNotReady)
+			return fmt.Errorf("%w: the session ended before its prompt was ready", ErrNotReady)
 		case <-tick.C:
 		}
 	}

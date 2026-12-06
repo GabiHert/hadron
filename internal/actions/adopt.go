@@ -145,6 +145,9 @@ func registerAdopt(r *Registry) {
 				if err != nil {
 					return AdoptOut{}, err
 				}
+				if sessions.IsCodex(p.Command) {
+					return AdoptOut{}, errors.New("choose a Claude launch profile for this Claude conversation")
+				}
 				in.LaunchProfile = p.Name
 			}
 			card, err := createCardFor(c, w, in.Nick, in.Key, in.ColumnID)
@@ -202,8 +205,21 @@ func registerAdopt(r *Registry) {
 			if err := checkAdoptable(c, w, folder, in.ClaudeSessionID); err != nil {
 				return AdoptOut{}, err
 			}
-			if in.LaunchProfile != "" {
-				if err := setPlannerProfile(c, w, in.LaunchProfile); err != nil {
+			if in.LaunchProfile == "" {
+				if p, err := sessions.FindProfile(c.Store, w.ID, sessions.PlannerProfileName(c.Store, w.ID)); err == nil && sessions.IsCodex(p.Command) {
+					if err := setPlannerProfile(c, w, ""); err != nil {
+						return AdoptOut{}, err
+					}
+				}
+			} else {
+				p, err := sessions.FindProfile(c.Store, w.ID, in.LaunchProfile)
+				if err != nil {
+					return AdoptOut{}, err
+				}
+				if sessions.IsCodex(p.Command) {
+					return AdoptOut{}, errors.New("choose a Claude launch profile for this Claude conversation")
+				}
+				if err := setPlannerProfile(c, w, p.Name); err != nil {
 					return AdoptOut{}, err
 				}
 			}

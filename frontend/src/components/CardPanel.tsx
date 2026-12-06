@@ -14,7 +14,7 @@ import { LinksTab, useLinks } from "./LinksTab";
 import { AnchoredMenu, Icon, closeOnEscape } from "./ui";
 import { AutoText } from "./PromptsTab";
 import { ModelOptions, useModels } from "./ModelsTab";
-import { effectiveModel } from "../state/useBoard";
+import { isClaudeModel, effectiveModel } from "../state/useBoard";
 import { cardFolder, tildePath } from "../lib";
 import { CardTags } from "./TagColors";
 import { WatchInGroup } from "./CardGroup";
@@ -110,8 +110,14 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
   const openQ = board.openQuestions.find((q) => q.card_id === c.id);
   const live = LIVE[c.liveness] ?? ["", c.liveness];
   const inherited = effectiveModel({ ...c, model: "" }, board.profiles, ws);
-  const claudeId = status?.session?.claude_session_id ?? "";
-  const canResume = !!claudeId && !status?.running;
+  const profile = board.profiles.find((p) => p.id === c.launch_profile || p.name === c.launch_profile);
+  const codex = (status?.session?.command ?? profile?.command)?.split("/").pop() === "codex";
+  const provider = codex ? "Codex" : "Claude";
+  const cli = codex ? "codex" : "claude";
+  const model = codex && isClaudeModel(c.model) ? "" : c.model;
+  const threadId = codex ? status?.session?.codex_thread_id : status?.session?.claude_session_id;
+  const canResume = !!threadId && !status?.running;
+  const resumeTitle = threadId ? `${codex ? "codex resume" : "claude --resume"} ${threadId.slice(0, 8)}` : undefined;
   const folder = cardFolder(c.cwd, ws.root);
   return (
     <aside ref={panel} className={"cpanel" + (mobileOpen ? " open" : "") + (isFull ? " full" : "")} style={sized} aria-label={`Card ${c.nick}`} data-zone="card" data-card={c.id} data-overlay={view === "chat" && tab === "conv" ? "" : undefined} tabIndex={-1}>
@@ -126,7 +132,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
           <span className="pill">{col?.name ?? ""}</span>
           <span className={"pill " + live[0]}><span className={`dot ${c.liveness}`} />{live[1]}</span>
           {canResume && view === "chat" ? (
-            <button className="btn sm" aria-label="Resume the Claude conversation" title={`claude --resume ${claudeId.slice(0, 8)}`} onClick={() => void actions.run(() => api.session_start({ card: c.id }))}>Resume</button>
+            <button className="btn sm" aria-label={`Resume the ${provider} conversation`} title={resumeTitle} onClick={() => void actions.run(() => api.session_start({ card: c.id }))}>Resume</button>
           ) : null}
           <div className="spacer" />
           <TalkButton workspaceId={c.workspace_id} cardId={c.id} label={c.nick} />
@@ -160,14 +166,15 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
           </div>
         </div>
         <h2>{c.nick}</h2>
+        {codex ? <span className="hint">Codex</span> : null}
         {folder ? <div className="mono hint" aria-label="Card folder path" title={folder} style={{ fontSize: 11.5, marginBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tildePath(folder)}</div> : null}
         <CardTags board={board} cardId={c.id} />
         <div className="inline" style={{ marginBottom: 6 }}>
-          <select className="in" id="card-model" style={{ width: "auto" }} aria-label="Model" title={withChord("Model", "card.model")} value={c.model} onChange={(e) => void actions.run(() => api.card_set_model({ card: c.id, model: e.target.value })).then((out) => out && actions.toast(out.note))}>
-            <option value="">{`Use default (${inherited ? inherited.id : "Claude's own"})`}</option>
-            <ModelOptions models={modelInfo?.models ?? []} current={c.model} />
+          <select className="in" id="card-model" style={{ width: "auto" }} aria-label="Model" title={withChord("Model", "card.model")} value={model} onChange={(e) => void actions.run(() => api.card_set_model({ card: c.id, model: e.target.value })).then((out) => out && actions.toast(out.note))}>
+            <option value="">{`Use default (${inherited ? inherited.id : `${provider}'s own`})`}</option>
+            <ModelOptions models={(modelInfo?.models ?? []).filter((m) => !codex || !isClaudeModel(m.id))} current={model} />
           </select>
-          <span className="hint">{c.model ? "Set on this card" : inherited ? `From the ${inherited.source}` : "From Claude's own default"}</span>
+          <span className="hint">{model ? "Set on this card" : inherited ? `From the ${inherited.source}` : `From ${provider}'s own default`}</span>
         </div>
         <div className="inline" style={{ marginBottom: 6 }}>
           <PrioritySeg cardId={c.id} nick={c.nick} priority={c.priority} run={actions.run} />
@@ -191,7 +198,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
         <SessionTerminal
           label={c.nick}
           status={status}
-          foot={`claude · ${c.nick} · ${folder || ws.root}`}
+          foot={`${cli} · ${c.nick} · ${folder || ws.root}`}
           banner={
             <div className="tbanner">
               <span style={{ flex: 1 }}>Direct to the session. The planner sees this only through the next report.</span>
@@ -200,7 +207,7 @@ export function CardPanel({ board, view, setView, tab, setTab, mobileOpen, close
           }
           onStart={() => void actions.run(() => api.session_start({ card: c.id }))}
           startLabel={canResume ? "Resume" : undefined}
-          startTitle={canResume ? `claude --resume ${claudeId.slice(0, 8)}` : undefined}
+          startTitle={canResume ? resumeTitle : undefined}
           onRestart={() => void actions.run(() => api.session_restart({ card: c.id }))}
           onWake={() => void actions.run(() => api.session_wake({ card: c.id }))}
           onShiftEscape={isFull ? () => void actions.setFullscreen("") : undefined}

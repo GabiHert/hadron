@@ -112,7 +112,7 @@ export function Board({ board, onNewSession, onNewWorkspace }: Props) {
         <div className="r1">
           <h1>{ws.name}</h1>
           {viewSeg}
-          <span className="cap" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>each card is one Claude session · <kbd className="kbd" title="Keyboard shortcuts">?</kbd> for keys</span>
+          <span className="cap" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>each card is one session · <kbd className="kbd" title="Keyboard shortcuts">?</kbd> for keys</span>
           <div className="spacer" />
           {newBtn}
         </div>

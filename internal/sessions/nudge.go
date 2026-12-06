@@ -33,7 +33,7 @@ func nudgeProbe(text string) string {
 func pendingInBox(screen, probe string) bool {
 	last := ""
 	for _, line := range strings.Split(plainSpaces(screen), "\n") {
-		if inputBox.MatchString(line) {
+		if inputBox.MatchString(line) || codexInputBox.MatchString(line) {
 			last = line
 		}
 	}
@@ -46,9 +46,12 @@ func pendingInBox(screen, probe string) bool {
 // stop, types the text, waits until the box shows it, presses Enter, and checks that the box let
 // go of the text (or, when the text never showed, that Claude started working); if not, it waits
 // for the output to settle again and presses Enter once more, up to nudgeEnters times.
-func (s *Service) deliverNudge(id string, ps *pty.Session, text string) {
-	settled := func() bool { return ScreenShowsInput(ps.Screen(0, false)) && ps.Liveness() == pty.Idle }
-	if !s.waitFor(ps, s.cfg.NudgeTimeout, settled) && !ScreenShowsInput(ps.Screen(0, false)) {
+func (s *Service) deliverNudge(id, command string, ps *pty.Session, text string) {
+	settled := func() bool { return sessionShowsInput(command, ps.Screen(0, false)) && ps.Liveness() == pty.Idle }
+	if !s.waitFor(ps, s.cfg.NudgeTimeout, settled) && !sessionShowsInput(command, ps.Screen(0, false)) {
+		if IsCodex(command) {
+			return
+		}
 		s.cfg.Log.Debug("nudge: the prompt never showed; typing it anyway", "session", id)
 	}
 	if ps.Send(text, false) != nil {

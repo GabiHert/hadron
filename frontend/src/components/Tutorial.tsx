@@ -32,7 +32,7 @@ type Illus =
   | "widget" | "dash" | "integrations" | "routines" | "mcptools" | "mcpconnect" | "mcplive" | "handoff";
 
 export const TOUR_STEPS: TourStep[] = [
-  { id: "welcome", chapter: "basics", title: "Welcome to Hadron", body: "Every card on your board is a Claude Code session. You talk to one planner, and it runs the cards for you.", illus: "session" },
+  { id: "welcome", chapter: "basics", title: "Welcome to Hadron", body: "Each card on your board runs a Claude Code or Codex session. You talk to one planner, and it runs the cards for you.", illus: "session" },
   { id: "workspaces", chapter: "basics", title: "Workspaces", body: "Each tab is a workspace: one project with its own board, planner and sessions. Switch with the tabs or ⌘1 to ⌘9.", target: '[data-tour="workspaces"]', illus: "tabs" },
   { id: "board", chapter: "basics", title: "The board", body: "Cards move across the columns as their sessions work. Needs you is where a card waits for you: a question or an approval.", target: '[data-tour="needs-you"]', illus: "board" },
   { id: "newcard", chapter: "basics", title: "Make a card", body: "New session makes a card: give it a name and a task, and Hadron starts Claude Code for it. You can also just ask the planner.", target: '[data-tour="new-card"]', illus: "newcard" },

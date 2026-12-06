@@ -133,6 +133,7 @@ type Session struct {
 	Status          string     `json:"status"`
 	ExitCode        int        `json:"exit_code"`
 	ClaudeSessionID string     `json:"claude_session_id"`
+	CodexThreadID   string     `json:"codex_thread_id,omitempty"`
 	StartedAt       time.Time  `json:"started_at"`
 	EndedAt         *time.Time `json:"ended_at"`
 	// Restore means the session is meant to be running: Hadron brings it back after a restart,
