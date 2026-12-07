@@ -114,8 +114,7 @@ The card panel has a **Chat** view and a **Terminal** view.
 ### Codex sessions
 
 Install the Codex CLI and sign in with `codex login`. Select the **Codex** launch profile
-in **New session** to put a Codex chat on the board. Each card chooses its own profile, so the same board can run Claude Code and Codex together. To run the workspace planner with
-Codex, choose that profile in **Settings → Planner**, then start or restart the planner.
+in **New session** to put a Codex chat on the board. Each card chooses its own profile, so the same board can run Claude Code and Codex together. In the planner’s **⋯ → Planner provider** menu, choose **Claude Code** or **Codex**. A running planner switches immediately and reads the same workspace chat and board. A stopped planner uses the selection on its next start.
 Hadron configures its board tools for each session. Use **Chat** for planner-mediated
 messages and **Terminal** to interact directly with Codex or respond to its CLI prompts, including requests to allow a Hadron tool.
 Hadron can resume a Codex conversation after the CLI has completed a turn and reported

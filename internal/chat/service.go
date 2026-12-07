@@ -1,8 +1,10 @@
 package chat
 
 import (
+	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/GabiHert/hadron/internal/dlog"
 	"github.com/GabiHert/hadron/internal/sessions"
@@ -29,16 +31,38 @@ type SessionsPlanner struct{ Sessions *sessions.Service }
 // Running reports whether the workspace's planner process is alive.
 func (p SessionsPlanner) Running(st *store.Store, workspaceID string) bool {
 	t, err := p.Sessions.Find(st, workspaceID, "")
-	return err == nil && t.Live != nil
+	return err == nil && (t.Live != nil || t.Starting())
 }
 
 // Type types a line into the planner's terminal.
 func (p SessionsPlanner) Type(st *store.Store, workspaceID, line string) error {
-	t, err := p.Sessions.Find(st, workspaceID, "")
-	if err != nil || t.Live == nil {
-		return errors.New("the planner is not running")
+	// The replacement row commits before its PTY starts. Queue chat during that
+	// interval and resolve the destination again if the previous PTY is replaced.
+	ctx, cancel := context.WithTimeout(context.Background(), sessions.DefaultReadyTimeout)
+	defer cancel()
+	for {
+		t, err := p.Sessions.Find(st, workspaceID, "")
+		if err != nil || (t.Live == nil && !t.Starting()) {
+			return errors.New("the planner is not running")
+		}
+		if t.Live != nil {
+			if sessions.IsClaude(t.Row.Command) || sessions.IsCodex(t.Row.Command) {
+				err = p.Sessions.WaitReady(ctx, t.Row, t.Live)
+			}
+			current, findErr := p.Sessions.Find(st, workspaceID, "")
+			if findErr == nil && current.Row.ID == t.Row.ID {
+				if err != nil {
+					return err
+				}
+				return t.Live.Send(p.Sessions.WithPlannerFooter(workspaceID, line), true)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(40 * time.Millisecond):
+		}
 	}
-	return t.Live.Send(p.Sessions.WithPlannerFooter(workspaceID, line), true)
 }
 
 // Service types tagged lines into planners. Lines go through one queue, so they reach the planner

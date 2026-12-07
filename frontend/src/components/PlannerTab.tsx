@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
 import type { PlannerPolicy, PlannerPolicyInfo } from "../api";
-import { isClaudeModel, type Board } from "../state/useBoard";
+import { plannerModelCompatible, type Board } from "../state/useBoard";
 import { useSessionStatus } from "../state/useSessionStatus";
 import { AdoptPlanner } from "./AdoptPlanner";
 import { ModelOptions, useModels } from "./ModelsTab";
@@ -97,7 +97,7 @@ export function PlannerTab({ board }: { board: Board }) {
   const running = !!status?.running;
   const codex = profiles.find((p) => p.name === profile)?.command.split("/").pop() === "codex";
   const model = modelInfo?.planner_model ?? "";
-  const selectedModel = codex && isClaudeModel(model) ? "" : model;
+  const selectedModel = plannerModelCompatible(codex, model) ? model : "";
   return (
     <div className="stack">
       <h3 className="cap">Planner · {ws.name}</h3>
@@ -110,7 +110,7 @@ export function PlannerTab({ board }: { board: Board }) {
         </select>
       </label>
       <ProfileGrant profile={chosen} />
-      <p className="hint">Takes effect the next time the planner starts. The planner and its sessions cannot change this; only you can.</p>
+      <p className="hint">Switching between Claude Code and Codex continues the same planner chat. Other profile changes apply on the next start.</p>
 
       <h3 className="cap">Planner policy</h3>
       <label className="field">
@@ -128,7 +128,7 @@ export function PlannerTab({ board }: { board: Board }) {
         <span>Model</span>
         <select className="in" aria-label="Planner model" value={selectedModel} onChange={(e) => void setModel(e.target.value)}>
           <option value="">{codex ? "Codex default" : "Claude's own default"}</option>
-          <ModelOptions models={(modelInfo?.models ?? []).filter((m) => !codex || !isClaudeModel(m.id))} current={selectedModel} />
+          <ModelOptions models={(modelInfo?.models ?? []).filter((m) => plannerModelCompatible(codex, m.id))} current={selectedModel} />
         </select>
         <span className="hint">{codex ? "Applies when the planner next starts." : "Typed as /model into the running planner, or used when it next starts."}</span>
       </label>

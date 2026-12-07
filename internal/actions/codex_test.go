@@ -90,3 +90,48 @@ done
 		t.Fatalf("fresh Codex launch still has thread %q", got)
 	}
 }
+
+func TestManualPlannerProviderSwitch(t *testing.T) {
+	h := newSessionHarnessReady(t, false, 5*time.Second)
+	ws := h.workspace("Acme")
+	args := m{"workspace_id": ws.ID, "launch_profile": "codex"}
+	var status SessionStatus
+	h.do("planner_start", m{"workspace_id": ws.ID}, &status)
+	first := status.Session.ID
+	h.fails("planner_set_profile", args, "not found on PATH")
+	h.do("planner_get", m{"workspace_id": ws.ID}, &status)
+	if !status.Running || status.Session.ID != first || status.LaunchProfile != "" {
+		t.Fatalf("failed switch changed planner: %+v", status)
+	}
+	if err := os.WriteFile(filepath.Join(h.bin, "codex"), []byte(fakeClaude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.do("planner_set_profile", args, &status)
+	second := status.Session.ID
+	if !status.Running || first == second || status.Session.Command != "codex" || status.LaunchProfile != "codex" {
+		t.Fatalf("switch did not start Codex: %+v", status)
+	}
+	waitUntil(t, "Codex planner handoff", func() bool {
+		return strings.Contains(h.file(".argv"), "chat_read") && strings.Contains(h.file(".argv"), "mcp_servers.hadron.url=")
+	})
+	h.do("planner_set_profile", args, &status)
+	if status.Session.ID != second {
+		t.Fatal("selecting the current provider replaced the planner")
+	}
+	h.do("planner_set_profile", m{"workspace_id": ws.ID}, &status)
+	if !status.Running || status.Session.ID == second || status.Session.Command != "claude" {
+		t.Fatalf("switch back did not start Claude: %+v", status)
+	}
+	waitUntil(t, "Claude planner handoff", func() bool {
+		return strings.Contains(h.file(".argv"), "chat_read") && strings.Contains(h.file(".argv"), "--mcp-config")
+	})
+	h.do("planner_stop", m{"workspace_id": ws.ID}, nil)
+	waitUntil(t, "planner stopped", func() bool {
+		tgt, _ := h.svc.Find(h.reg.Deps().Store, ws.ID, "")
+		return tgt.Live == nil
+	})
+	h.do("planner_set_profile", args, &status)
+	if status.Running || status.LaunchProfile != "codex" {
+		t.Fatalf("switching a stopped planner: %+v", status)
+	}
+}

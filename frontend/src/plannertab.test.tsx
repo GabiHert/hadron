@@ -29,6 +29,20 @@ async function openPlanner() {
 }
 
 describe("Settings → Planner", () => {
+  it("switches providers from the planner menu with one selection", async () => {
+    state.profiles.push({ ...state.profiles[0], id: "codex", name: "codex", command: "codex" });
+    state.sessions.planner = running("planner-1");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Planner actions" }));
+    const select = screen.getByRole("combobox", { name: "Planner provider" });
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.selectOptions(select, "codex");
+    await waitFor(() => expect(mocks.planner_set_profile).toHaveBeenCalledWith({ workspace_id: "w1", launch_profile: "codex" }));
+    expect(mocks.planner_stop).not.toHaveBeenCalled();
+    expect(mocks.planner_restart).not.toHaveBeenCalled();
+  });
+
   it("sets the launch profile and shows what it grants", async () => {
     state.profiles[0] = { ...state.profiles[0], args: ["--dangerously-skip-permissions", "--model", "opus"], model: "opus", env: { ACME_TOKEN: "s3cret" } };
     const user = await openPlanner();

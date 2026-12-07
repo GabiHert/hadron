@@ -221,6 +221,16 @@ func (s *Service) Prepare(tx *store.Store, req Request) (domain.Session, func(),
 	for k, v := range profile.Env {
 		env = withEnv(env, k+"="+v)
 	}
+	switchingPlanner := card == nil && prevErr == nil && PlannerProviderChanged(prev.Command, command)
+	if switchingPlanner && req.Strict && strings.Contains(command, "/") {
+		path := command
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(base, path)
+		}
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return domain.Session{}, nil, fmt.Errorf("the launch command %s is missing or is not executable", command)
+		}
+	}
 	if req.Strict && !strings.Contains(command, "/") {
 		if _, err := pty.LookPath(env, command); err != nil {
 			if IsCodex(command) {
@@ -305,6 +315,10 @@ func (s *Service) Prepare(tx *store.Store, req Request) (domain.Session, func(),
 		}
 	} else {
 		args = append(args, profile.Args...)
+	}
+
+	if switchingPlanner && !req.Fresh && req.Handoff == "" {
+		args = append(args, fmt.Sprintf(plannerContinuation, time.Now().UTC().Format(time.RFC3339Nano)))
 	}
 
 	env = withEnv(env, "HADRON_SESSION_ID="+row.ID, "HADRON_WORKSPACE_ID="+ws.ID, "HADRON_CARD_ID="+cardID)
@@ -538,6 +552,11 @@ type Target struct {
 	Err string
 	// Asleep is set when Hadron stopped the session to save memory: a message wakes it (Wake).
 	Asleep bool
+}
+
+// Starting reports the short interval between committing a new session and registering its PTY.
+func (t Target) Starting() bool {
+	return t.Live == nil && t.Row.Status == "running" && t.Row.PID == 0 && t.Err == "" && time.Since(t.Row.StartedAt) < DefaultReadyTimeout
 }
 
 // Find returns the latest session of a card or planner. ErrNoSession when there is none.

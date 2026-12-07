@@ -18,6 +18,16 @@ import (
 // IsCodex reports whether the launch command is the Codex CLI.
 func IsCodex(command string) bool { return filepath.Base(command) == "codex" }
 
+// PlannerProviderChanged identifies a handoff between the two supported planner CLIs.
+// Launch profiles with an empty command use Claude Code.
+func PlannerProviderChanged(from, to string) bool {
+	return IsClaude(from) && IsCodex(to) || IsCodex(from) && (to == "" || IsClaude(to))
+}
+
+// Both CLIs accept an initial user turn as a positional argument. Passing the
+// handoff at launch also preserves it across a CLI trust or sign-in dialog.
+const plannerContinuation = "Continue as the planner of this same Hadron workspace. Read the recent planner conversation using chat_read on the planner channel. Check chat_list, relevant card chats, the board, and open questions for current work. Use these records as conversation history. Resume unanswered requests from before %s in their original channel, respecting recorded decisions and approvals. Newer requests will arrive as chat messages. If nothing is pending, wait for the next message."
+
 // Codex quotes configuration values as TOML. JSON strings encode the same escapes for
 // ordinary text. Avoid JSON's HTML escaping so the overrides remain readable.
 func codexConfig(key string, value any) string {

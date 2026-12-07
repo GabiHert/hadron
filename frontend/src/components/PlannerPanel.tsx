@@ -1,7 +1,7 @@
 import { TalkButton, VoiceButton } from "./Voice";
 import * as api from "../api";
 import { useGlassOverlay } from "../state/useGlassOverlay";
-import type { Board } from "../state/useBoard";
+import { plannerModelCompatible, type Board } from "../state/useBoard";
 import { useSessionStatus } from "../state/useSessionStatus";
 import { useChannel } from "../state/useChannel";
 import { ChatThread } from "./Chat";
@@ -34,6 +34,7 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
   const wsId = ws?.id ?? "";
   const [menu, setMenu] = useState(false);
   const [adoptOpen, setAdoptOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const { info: modelInfo, reload: reloadModels } = useModels(wsId, actions.toast);
   const status = useSessionStatus(() => (wsId ? api.planner_get({ workspace_id: wsId }) : Promise.resolve(null)), [wsId]);
   const panel = useRef<HTMLElement>(null);
@@ -54,6 +55,21 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
   // none (never started) reads as idle: there is nothing to pulse about.
   const dot = status && status.liveness !== "none" ? status.liveness : "idle";
   const isFull = ws.ui.full === "planner";
+  const profile = board.profiles.find((p) => p.name === status?.launch_profile);
+  const command = status?.running ? status.session?.command : profile?.command;
+  const codex = command?.split("/").pop() === "codex";
+  const codexProfiles = board.profiles.filter((p) => p.command.split("/").pop() === "codex");
+  const codexProfile = codexProfiles.find((p) => p.name === "codex") ?? codexProfiles[0];
+  const selectedModel = plannerModelCompatible(codex, modelInfo?.planner_model ?? "") ? modelInfo?.planner_model ?? "" : "";
+  const switchProvider = async (next: string) => {
+    setSwitching(true);
+    try {
+      const result = await actions.run(() => api.planner_set_profile({ workspace_id: ws.id, launch_profile: next === "codex" ? codexProfile.name : "" }));
+      if (result) setMenu(false);
+    } finally {
+      setSwitching(false);
+    }
+  };
   const auto = !!ctl?.slot.auto;
   const collapsed = (ws.ui.collapsed?.planner || auto) && !mobileOpen && !isFull;
   if (collapsed) {
@@ -86,10 +102,16 @@ export function PlannerPanel({ board, view, setView, mobileOpen, closeMobile, ct
           <button ref={menuBtn} className="ibtn" onClick={() => setMenu(!menu)} aria-label="Planner actions" aria-expanded={menu}><Icon name="dots" size={14} /></button>
           {menu ? (
             <AnchoredMenu anchor={menuBtn} label="Planner actions" onKeyDown={closeOnEscape(() => setMenu(false), menuBtn)}>
+              <label>Planner provider
+                <select className="in" aria-label="Planner provider" value={codex ? "codex" : "claude"} disabled={!status || switching} onChange={(e) => void switchProvider(e.target.value)}>
+                  <option value="claude">Claude Code</option>
+                  <option value="codex" disabled={!codexProfile}>Codex</option>
+                </select>
+              </label>
               <label>Planner model
-                <select className="in" id="planner-model" aria-label="Planner model" value={modelInfo?.planner_model ?? ""} onChange={(e) => void actions.run(() => api.planner_set_model({ workspace_id: ws.id, model: e.target.value })).then((out) => { if (out) { actions.toast(out.note); void reloadModels(); } })}>
-                  <option value="">{`Use default (${modelInfo?.default_model || "Claude's own"})`}</option>
-                  <ModelOptions models={modelInfo?.models ?? []} current={modelInfo?.planner_model ?? ""} />
+                <select className="in" id="planner-model" aria-label="Planner model" value={selectedModel} onChange={(e) => void actions.run(() => api.planner_set_model({ workspace_id: ws.id, model: e.target.value })).then((out) => { if (out) { actions.toast(out.note); void reloadModels(); } })}>
+                  <option value="">{codex ? "Codex default" : `Use default (${modelInfo?.default_model || "Claude's own"})`}</option>
+                  <ModelOptions models={(modelInfo?.models ?? []).filter((m) => plannerModelCompatible(codex, m.id))} current={selectedModel} />
                 </select>
               </label>
               <button className="btn sm" onClick={() => { setMenu(false); setAdoptOpen(true); }}>Adopt planner conversation</button>

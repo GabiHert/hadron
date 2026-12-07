@@ -336,7 +336,7 @@ func TestLinesFormat(t *testing.T) {
 // rawPlanner is a fake claude that turns bracketed paste on, sets the terminal raw and records every
 // byte typed into it.
 const rawPlanner = `#!/bin/sh
-printf '\033[?2004h'
+printf '\033[?2004h────────────────────\n❯ \n────────────────────\n'
 stty raw -echo
 exec cat > "$HADRON_TEST_OUT.raw"
 `

@@ -18,6 +18,10 @@ export function isClaudeModel(id: string): boolean {
   return /^(opus$|sonnet$|haiku$|claude-)/i.test(id);
 }
 
+export function plannerModelCompatible(codex: boolean, model: string): boolean {
+  return codex ? !isClaudeModel(model) : !/^(gpt-|codex-|o[0-9])/i.test(model);
+}
+
 /** The model a card runs and where it comes from, or null for the provider's default. */
 export function effectiveModel(card: Card, profiles: LaunchProfile[], ws: Workspace | null): { id: string; source: "card" | "launch profile" | "workspace default" } | null {
   const lp = profiles.find((p) => p.name === card.launch_profile || p.id === card.launch_profile);

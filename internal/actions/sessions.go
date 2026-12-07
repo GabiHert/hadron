@@ -275,7 +275,7 @@ func registerSessions(r *Registry) {
 			return st, nil
 		})
 
-	Register(r, Spec{Name: "planner_set_profile", Description: "Choose the launch profile of the workspace's planner: its command, arguments (such as --dangerously-skip-permissions), model and environment apply whenever the planner starts, restarts or is adopted. Its first prompt is never sent to a planner. Empty goes back to a bare claude. Takes effect at the next start. User-only: see mcp.user_actions.",
+	Register(r, Spec{Name: "planner_set_profile", Description: "Choose the launch profile of the workspace's planner: its command, arguments (such as --dangerously-skip-permissions), model and environment apply whenever the planner starts, restarts or is adopted. Its first prompt is never sent to a planner. Empty selects plain Claude Code. Switching between Claude Code and Codex immediately hands a running planner the same workspace chat and board. Other profile changes apply on its next start. User-only: see mcp.user_actions.",
 		Mutates: true, Entities: []string{"sessions"}},
 		func(ctx context.Context, c *Call, in PlannerSetProfileIn) (SessionStatus, error) {
 			if err := c.UserOnly("planner_set_profile"); err != nil {
@@ -285,12 +285,30 @@ func registerSessions(r *Registry) {
 			if err != nil {
 				return SessionStatus{}, err
 			}
-			if err := setPlannerProfile(c, w, in.LaunchProfile); err != nil {
+			profile, err := setPlannerProfile(c, w, in.LaunchProfile)
+			if err != nil {
 				return SessionStatus{}, err
 			}
-			t, _ := target(c, w.ID, nil)
+			var t sessions.Target
+			if c.Deps.Sessions != nil {
+				t, err = target(c, w.ID, nil)
+				if err != nil {
+					return SessionStatus{}, err
+				}
+			}
 			st := statusOf(nil, w.ID, t)
-			st.LaunchProfile = sessions.PlannerProfileName(c.Store, w.ID)
+			if sessions.PlannerProviderChanged(t.Row.Command, profile.Command) {
+				if t.Starting() {
+					return SessionStatus{}, errors.New("the planner is starting; try the switch again in a moment")
+				}
+				if t.Live != nil {
+					st, err = startPlanner(c, w, false, true)
+					if err != nil {
+						return SessionStatus{}, err
+					}
+				}
+			}
+			st.LaunchProfile = profile.Name
 			return st, nil
 		})
 
@@ -501,21 +519,24 @@ type PlannerSetProfileIn struct {
 }
 
 // setPlannerProfile stores the workspace's planner launch profile after checking it exists.
-func setPlannerProfile(c *Call, w domain.Workspace, ref string) error {
-	name := strings.TrimSpace(ref)
-	if name != "" {
-		p, err := sessions.FindProfile(c.Store, w.ID, name)
+func setPlannerProfile(c *Call, w domain.Workspace, ref string) (domain.LaunchProfile, error) {
+	profile := domain.LaunchProfile{Command: "claude"}
+	if ref = strings.TrimSpace(ref); ref != "" {
+		var err error
+		profile, err = sessions.FindProfile(c.Store, w.ID, ref)
 		if err != nil {
-			return err
+			return profile, err
 		}
-		name = p.Name
 	}
 	before := sessions.PlannerProfileName(c.Store, w.ID)
-	if err := c.Store.Settings.Set(sessions.SettingPlannerProfilePrefix+w.ID, json.RawMessage(toJSON(name))); err != nil {
-		return err
+	if before == profile.Name {
+		return profile, nil
 	}
-	c.RecordChange(w.ID, map[string]any{"name": "planner launch profile", "launch_profile": before}, map[string]any{"name": "planner launch profile", "launch_profile": name})
-	return nil
+	if err := c.Store.Settings.Set(sessions.SettingPlannerProfilePrefix+w.ID, json.RawMessage(toJSON(profile.Name))); err != nil {
+		return profile, err
+	}
+	c.RecordChange(w.ID, map[string]any{"name": "planner launch profile", "launch_profile": before}, map[string]any{"name": "planner launch profile", "launch_profile": profile.Name})
+	return profile, nil
 }
 
 func startSession(c *Call, card domain.Card, profile string, fresh, restart bool) (SessionStatus, error) {

@@ -207,7 +207,7 @@ func registerAdopt(r *Registry) {
 			}
 			if in.LaunchProfile == "" {
 				if p, err := sessions.FindProfile(c.Store, w.ID, sessions.PlannerProfileName(c.Store, w.ID)); err == nil && sessions.IsCodex(p.Command) {
-					if err := setPlannerProfile(c, w, ""); err != nil {
+					if _, err := setPlannerProfile(c, w, ""); err != nil {
 						return AdoptOut{}, err
 					}
 				}
@@ -219,7 +219,7 @@ func registerAdopt(r *Registry) {
 				if sessions.IsCodex(p.Command) {
 					return AdoptOut{}, errors.New("choose a Claude launch profile for this Claude conversation")
 				}
-				if err := setPlannerProfile(c, w, p.Name); err != nil {
+				if _, err := setPlannerProfile(c, w, p.Name); err != nil {
 					return AdoptOut{}, err
 				}
 			}

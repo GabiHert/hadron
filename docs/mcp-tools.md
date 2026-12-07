@@ -1550,7 +1550,7 @@ Choose the Claude model of the workspace's planner. When the planner is running,
 
 ### `planner_set_profile`
 
-Choose the launch profile of the workspace's planner: its command, arguments (such as --dangerously-skip-permissions), model and environment apply whenever the planner starts, restarts or is adopted. Its first prompt is never sent to a planner. Empty goes back to a bare claude. Takes effect at the next start. User-only: see mcp.user_actions.
+Choose the launch profile of the workspace's planner: its command, arguments (such as --dangerously-skip-permissions), model and environment apply whenever the planner starts, restarts or is adopted. Its first prompt is never sent to a planner. Empty selects plain Claude Code. Switching between Claude Code and Codex immediately hands a running planner the same workspace chat and board. Other profile changes apply on its next start. User-only: see mcp.user_actions.
 
 *changes data*
 

@@ -95,13 +95,13 @@ const (
 // where the model came from.
 func ResolveModel(ws domain.Workspace, card *domain.Card, profile domain.LaunchProfile) (model, source string) {
 	if card == nil {
-		if ws.PlannerModel != "" && (!IsCodex(profile.Command) || !isClaudeModel(ws.PlannerModel)) {
+		if ws.PlannerModel != "" && plannerModelCompatible(profile.Command, ws.PlannerModel) {
 			return ws.PlannerModel, ModelFromPlanner
 		}
 		if IsCodex(profile.Command) && profile.Model != "" {
 			return profile.Model, ModelFromProfile
 		}
-		if ws.DefaultModel != "" && !IsCodex(profile.Command) {
+		if ws.DefaultModel != "" && !IsCodex(profile.Command) && plannerModelCompatible(profile.Command, ws.DefaultModel) {
 			return ws.DefaultModel, ModelFromWorkspace
 		}
 		return "", ModelFromNone
@@ -139,4 +139,14 @@ func isClaudeModel(id string) bool {
 		return true
 	}
 	return strings.HasPrefix(strings.ToLower(id), "claude-")
+}
+
+// Keep provider-specific model selections for when the user switches back.
+func plannerModelCompatible(command, model string) bool {
+	if IsCodex(command) {
+		return !isClaudeModel(model)
+	}
+	model = strings.ToLower(model)
+	return !strings.HasPrefix(model, "gpt-") && !strings.HasPrefix(model, "codex-") &&
+		!(len(model) >= 2 && model[0] == 'o' && model[1] >= '0' && model[1] <= '9')
 }
