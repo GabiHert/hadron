@@ -106,6 +106,9 @@ func (f *FileStore) Delete() error {
 	return nil
 }
 
+// keychainNotFound is the exit code security(1) uses for "the item could not be found".
+const keychainNotFound = 44
+
 // KeychainStore keeps the credentials in the macOS login keychain, as base64 JSON. The value
 // reaches security(1) on stdin, never on a command line.
 type KeychainStore struct {
@@ -126,7 +129,13 @@ func (k *KeychainStore) Load() (Credentials, bool, error) {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, k.bin(), "find-generic-password", "-s", KeychainService, "-a", k.Account, "-w").Output()
 	if err != nil {
-		return Credentials{}, false, nil // not found
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ee.ExitCode() == keychainNotFound {
+			return Credentials{}, false, nil
+		}
+		// A locked keychain, a refused prompt or a timeout says nothing about the item: report it, so
+		// the caller retries instead of treating the credentials as gone.
+		return Credentials{}, false, errors.New("could not read the remote connection from your keychain")
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(out)))
 	if err != nil {

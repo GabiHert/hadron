@@ -115,6 +115,44 @@ func TestTransport(t *testing.T) {
 		}
 	})
 
+	t.Run("invalid_token refreshes once and retries", func(t *testing.T) {
+		tr, mb, creds := newTransport(t)
+		res := pairIn(t, tr, mb)
+		_ = creds.Save(Credentials{DeviceID: res.DeviceID, RefreshToken: res.RefreshToken, Server: tr.Server})
+		tr.SetSession(res.AccessToken)
+		mb.FailNextOn("heartbeat", 1, 401, "invalid_token", 0)
+		if err := tr.Heartbeat(ctx, "1", false); err != nil {
+			t.Fatalf("heartbeat: %v", err)
+		}
+		if mb.Refreshes() != 1 || mb.Heartbeats() != 1 {
+			t.Fatalf("refreshes %d heartbeats %d", mb.Refreshes(), mb.Heartbeats())
+		}
+	})
+
+	t.Run("a refreshed token that is rejected too needs pairing", func(t *testing.T) {
+		tr, mb, creds := newTransport(t)
+		res := pairIn(t, tr, mb)
+		_ = creds.Save(Credentials{DeviceID: res.DeviceID, RefreshToken: res.RefreshToken, Server: tr.Server})
+		tr.SetSession(res.AccessToken)
+		mb.FailNextOn("heartbeat", 2, 401, "invalid_token", 0)
+		if err := tr.Heartbeat(ctx, "1", false); !errors.Is(err, ErrNeedsPairing) {
+			t.Fatalf("err = %v", err)
+		}
+		if mb.Refreshes() != 1 || mb.Failed() != 2 {
+			t.Fatalf("refreshes %d failed %d: it must refresh once and stop", mb.Refreshes(), mb.Failed())
+		}
+	})
+
+	t.Run("a refresh token the server does not know needs pairing", func(t *testing.T) {
+		tr, mb, creds := newTransport(t)
+		res := pairIn(t, tr, mb)
+		_ = creds.Save(Credentials{DeviceID: res.DeviceID, RefreshToken: "unknown", Server: tr.Server})
+		tr.SetSession("")
+		if err := tr.Heartbeat(ctx, "1", false); !errors.Is(err, ErrNeedsPairing) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+
 	t.Run("device_revoked is a revocation", func(t *testing.T) {
 		tr, mb, creds := newTransport(t)
 		res := pairIn(t, tr, mb)

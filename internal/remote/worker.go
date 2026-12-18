@@ -61,17 +61,18 @@ type Worker struct {
 	bo  Backoff
 	clk Clock
 
-	wake      chan struct{} // restart the poller (pair, enable)
-	procWake  chan struct{} // a received item is waiting
-	emitWake  chan struct{} // an outbox event was queued
-	stateMu   sync.Mutex    // serializes read-modify-write of remote_state
-	mu        sync.Mutex
-	online    bool
-	failing   bool
-	since     time.Time
-	pollStop  context.CancelFunc // cancels the poll in flight
-	lostLease map[string]bool    // items whose lease ran out before the ack; they come again
-	closeIdle func()
+	wake         chan struct{} // restart the poller (pair, enable)
+	procWake     chan struct{} // a received item is waiting
+	emitWake     chan struct{} // an outbox event was queued
+	stateMu      sync.Mutex    // serializes read-modify-write of remote_state
+	mu           sync.Mutex
+	online       bool
+	failing      bool
+	since        time.Time
+	pollStop     context.CancelFunc // cancels the poll in flight
+	needsPairing bool               // the saved connection is dead; nothing runs until the user pairs again
+	lostLease    map[string]bool    // items whose lease ran out before the ack; they come again
+	closeIdle    func()
 }
 
 // New builds a Worker. Nothing runs until Run.
@@ -167,6 +168,12 @@ func (w *Worker) active() bool {
 	if !w.available() {
 		return false
 	}
+	w.mu.Lock()
+	dead := w.needsPairing
+	w.mu.Unlock()
+	if dead {
+		return false
+	}
 	st := w.state()
 	return st.DeviceID != "" && st.Enabled
 }
@@ -197,6 +204,8 @@ func (w *Worker) Status() Status {
 		s.State = "unpaired"
 	case !s.Enabled:
 		s.State = "off"
+	case w.needsPairing:
+		s.State = "offline"
 	case w.online:
 		s.State, s.Since = "online", w.since
 	case w.failing:
@@ -265,8 +274,26 @@ func (w *Worker) cancelPoll() {
 	}
 }
 
-func isRevoked(err error) bool {
-	return errors.Is(err, ErrRevoked) || errors.Is(err, ErrNotPaired)
+// isRevoked is true only when the server said the device is gone. A missing or unreadable
+// credential is not: it never deletes anything.
+func isRevoked(err error) bool { return errors.Is(err, ErrRevoked) }
+
+// handleNeedsPairing stops the worker after the server rejected even a fresh token. The
+// credentials stay (the cause may be on the server); polling resumes when the user pairs again.
+func (w *Worker) handleNeedsPairing() {
+	w.mu.Lock()
+	w.needsPairing = true
+	w.online, w.failing = false, false
+	w.mu.Unlock()
+	_ = w.updateState(func(st *domain.RemoteState) { st.LastError = "invalid_token" })
+	w.cancelPoll()
+	w.changed()
+}
+
+func (w *Worker) clearNeedsPairing() {
+	w.mu.Lock()
+	w.needsPairing = false
+	w.mu.Unlock()
 }
 
 // wait sleeps on the clock; it returns false when ctx ended or, with interruptible, the poller was
@@ -321,6 +348,11 @@ func (w *Worker) pollLoop(ctx context.Context) {
 		}
 		if isRevoked(err) {
 			w.handleRevoked()
+			attempt = 0
+			continue
+		}
+		if errors.Is(err, ErrNeedsPairing) {
+			w.handleNeedsPairing()
 			attempt = 0
 			continue
 		}
@@ -532,6 +564,10 @@ func (w *Worker) sendDue(ctx context.Context) {
 				w.handleRevoked()
 				return
 			}
+			if errors.Is(err, ErrNeedsPairing) {
+				w.handleNeedsPairing()
+				return
+			}
 			var ae *APIError
 			if errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500 && ae.Status != http.StatusUnauthorized && ae.Status != http.StatusRequestTimeout && ae.Status != http.StatusTooManyRequests {
 				ids := make([]string, len(evs))
@@ -600,6 +636,8 @@ func (w *Worker) heartbeatLoop(ctx context.Context) {
 		if err := w.tr.Heartbeat(ctx, w.cfg.Version, false); err != nil {
 			if isRevoked(err) {
 				w.handleRevoked()
+			} else if errors.Is(err, ErrNeedsPairing) {
+				w.handleNeedsPairing()
 			} else if ctx.Err() == nil {
 				w.logErr("remote heartbeat", err)
 			}
@@ -613,7 +651,10 @@ func (w *Worker) Pair(ctx context.Context, code, localWorkspaceID string) (Statu
 	if !w.available() {
 		return w.Status(), errors.New(unavailableReason)
 	}
-	if st := w.state(); st.DeviceID != "" {
+	w.mu.Lock()
+	dead := w.needsPairing
+	w.mu.Unlock()
+	if st := w.state(); st.DeviceID != "" && !dead {
 		return w.Status(), errors.New("this Hadron is already paired; disconnect it first")
 	}
 	if _, err := w.cfg.Store.Workspaces.Get(localWorkspaceID); err != nil {
@@ -638,6 +679,7 @@ func (w *Worker) Pair(ctx context.Context, code, localWorkspaceID string) (Statu
 	}); err != nil {
 		return w.Status(), err
 	}
+	w.clearNeedsPairing()
 	w.resetConnection()
 	poke(w.wake)
 	w.changed()
@@ -666,6 +708,7 @@ func (w *Worker) Unpair(ctx context.Context) (Status, error) {
 	if err := w.updateState(func(st *domain.RemoteState) { *st = domain.RemoteState{} }); err != nil {
 		return w.Status(), err
 	}
+	w.clearNeedsPairing()
 	w.resetConnection()
 	w.cancelPoll()
 	w.changed()
@@ -685,6 +728,7 @@ func (w *Worker) SetEnabled(on bool) (Status, error) {
 	}
 	w.resetConnection()
 	if on {
+		w.clearNeedsPairing()
 		poke(w.wake)
 	} else {
 		w.cancelPoll()

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -363,6 +364,76 @@ func TestWorkerLifecycle(t *testing.T) {
 	if _, err := r.w.SetEnabled(true); err == nil {
 		t.Fatal("enabling an unpaired Hadron should fail")
 	}
+}
+
+// flakyCreds fails Load on demand, like a locked keychain.
+type flakyCreds struct {
+	CredentialStore
+	mu   sync.Mutex
+	fail bool
+}
+
+func (f *flakyCreds) setFail(v bool) { f.mu.Lock(); f.fail = v; f.mu.Unlock() }
+
+func (f *flakyCreds) Load() (Credentials, bool, error) {
+	f.mu.Lock()
+	fail := f.fail
+	f.mu.Unlock()
+	if fail {
+		return Credentials{}, false, errors.New("keychain is locked")
+	}
+	return f.CredentialStore.Load()
+}
+
+func TestWorkerKeepsCredentialsWhenTheKeychainFails(t *testing.T) {
+	clk := &fastClock{}
+	var flaky *flakyCreds
+	r := newRig(t, clk, func(c *Config) { flaky = &flakyCreds{CredentialStore: c.Creds}; c.Creds = flaky })
+	r.run()
+	r.pair(t)
+	testwait.Until(t, "online", func() bool { return r.w.Status().State == "online" })
+	flaky.setFail(true)
+	r.w.Transport().SetSession("") // the next call must read the credentials
+	r.mb.ExpireAccess()
+	testwait.Until(t, "the failure to show", func() bool { return r.w.Status().State == "offline" })
+	time.Sleep(100 * time.Millisecond)
+	if s := r.w.Status(); !s.Paired || s.DeviceID == "" {
+		t.Fatalf("a keychain error unpaired Hadron: %+v", s)
+	}
+	if _, ok, _ := flaky.CredentialStore.Load(); !ok {
+		t.Fatal("a keychain error deleted the credentials")
+	}
+	flaky.setFail(false)
+	testwait.Until(t, "recovery", func() bool { return r.w.Status().State == "online" })
+}
+
+func TestWorkerStopsOnInvalidToken(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.run()
+	r.pair(t)
+	testwait.Until(t, "online", func() bool { return r.w.Status().State == "online" })
+	r.mb.FailNextOn("/inbox", 1000, 401, "invalid_token", 0)
+	testwait.Until(t, "the stop", func() bool { return r.w.Status().LastError == "invalid_token" })
+	s := r.w.Status()
+	if s.State == "online" || !s.Paired {
+		t.Fatalf("status = %+v", s)
+	}
+	time.Sleep(300 * time.Millisecond)
+	p1 := r.mb.Polls()
+	time.Sleep(400 * time.Millisecond)
+	if p2 := r.mb.Polls(); p2 != p1 {
+		t.Fatalf("polls went from %d to %d after the stop: a hot loop", p1, p2)
+	}
+	if r.mb.Failed() > 3 {
+		t.Fatalf("failed = %d: one try plus one retry after a refresh, then stop", r.mb.Failed())
+	}
+	// pairing again brings it back
+	r.mb.ClearFails()
+	r.mb.AddCode("777777", "Personal")
+	if _, err := r.w.Pair(r.ctx, "777777", r.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "online again", func() bool { return r.w.Status().State == "online" })
 }
 
 func TestWorkerStopsWithoutLeaks(t *testing.T) {

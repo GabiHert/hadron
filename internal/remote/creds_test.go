@@ -27,6 +27,7 @@ case "$1" in
 find-generic-password)
   acct=""; prev=""
   for a in "$@"; do [ "$prev" = "-a" ] && acct="$a"; prev="$a"; done
+  [ -f "$D/exit" ] && exit "$(cat "$D/exit")"
   [ -f "$D/item-$acct" ] || exit 44
   cat "$D/item-$acct"
   ;;
@@ -121,6 +122,28 @@ func TestCredentialStores(t *testing.T) {
 		}
 		if _, ok, _ := a.Load(); ok {
 			t.Fatal("item survives Delete")
+		}
+	})
+
+	t.Run("keychain failures are not a missing item", func(t *testing.T) {
+		bin, dir := fakeSecurity(t)
+		k := &KeychainStore{Bin: bin, Account: KeychainAccount(t.TempDir())}
+		if err := k.Save(want); err != nil {
+			t.Fatal(err)
+		}
+		// 36: the keychain is locked. The item exists; Load must say it could not read it.
+		if err := os.WriteFile(filepath.Join(dir, "exit"), []byte("36"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := k.Load(); ok || err == nil {
+			t.Fatalf("exit 36: ok=%v err=%v, want an error", ok, err)
+		}
+		// 44: not found is a plain "nothing saved".
+		if err := os.WriteFile(filepath.Join(dir, "exit"), []byte("44"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := k.Load(); ok || err != nil {
+			t.Fatalf("exit 44: ok=%v err=%v, want not found without an error", ok, err)
 		}
 	})
 

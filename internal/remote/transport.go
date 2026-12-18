@@ -28,6 +28,10 @@ const DefaultPollTimeout = 40 * time.Second
 // was used twice. The credentials are of no further use.
 var ErrRevoked = errors.New("this Hadron was disconnected from the phone app")
 
+// ErrNeedsPairing means the server rejected the access token and then the refreshed one (or the
+// refresh token itself): the saved connection is dead and only a new pairing fixes it.
+var ErrNeedsPairing = errors.New("the connection to the phone app is no longer valid; pair again")
+
 // ErrNotPaired means a call needed credentials and there are none.
 var ErrNotPaired = errors.New("this Hadron is not paired with the phone app")
 
@@ -290,6 +294,9 @@ func (t *Transport) refreshSession(ctx context.Context, stale string) (string, e
 	}
 	res, err := t.Refresh(ctx, c.RefreshToken)
 	if err != nil {
+		if IsCode(err, "invalid_token") {
+			return "", ErrNeedsPairing
+		}
 		return "", err
 	}
 	// The server has already retired the old refresh token: keep the new one before anything else.
@@ -313,11 +320,14 @@ func (t *Transport) authed(ctx context.Context, do func(bearer string) (*http.Re
 		}
 	}
 	resp, err := do(tok)
-	if IsCode(err, "token_expired") {
+	if IsCode(err, "token_expired") || IsCode(err, "invalid_token") {
 		if tok, err = t.refreshSession(ctx, tok); err != nil {
 			return nil, err
 		}
-		return do(tok)
+		resp, err = do(tok)
+		if IsCode(err, "invalid_token") {
+			return nil, ErrNeedsPairing // a fresh token was rejected too: stop, do not loop
+		}
 	}
 	return resp, err
 }

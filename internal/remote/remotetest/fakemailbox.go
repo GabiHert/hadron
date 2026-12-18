@@ -256,6 +256,13 @@ func (m *FakeMailbox) FailNextOn(match string, n, status int, code string, retry
 	m.fails = append(m.fails, &failRule{match: match, n: n, status: status, code: code, retryAfter: retryAfter})
 }
 
+// ClearFails drops every pending FailNext rule.
+func (m *FakeMailbox) ClearFails() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fails = nil
+}
+
 // Failed is how many requests FailNext has failed so far.
 func (m *FakeMailbox) Failed() int {
 	m.mu.Lock()
