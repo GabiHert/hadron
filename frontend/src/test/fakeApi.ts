@@ -2,7 +2,7 @@
 // like the backend enough for the UI to react (rename, move, delete...), so tests can assert both
 // the calls made and what the user then sees.
 import { vi } from "vitest";
-import type { MemCard, MemGroup, MemoryStatus, ConversationView, MicLevel, VoiceModelStatus, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession } from "../api";
+import type { MemCard, MemGroup, MemoryStatus, ConversationView, MicLevel, VoiceModelStatus, VoiceDevices, FreeSession, ChipColors, Routine, ModelOption, Feedback, UIDisplay, FeedbackSharing, SharedFeedbackList, NotificationEvent, NotificationOpen, NotificationSettings, NotificationsOut, DictationStatus, VoiceSettings, VoiceSettingsOut, VoiceState, VoiceStatusOut, VoiceWorkspaceSettings, BlockView, Card, Column, DryRunItem, FieldEntry, FilterSpec, PromptInfo, PromptKind, PromptLayer, Rule, RuleLogEntry, View, LaunchProfile, McpCall, McpInfo, Message, Question, Role, SessionStatus, SlashCommand, FileHit, Workspace, ScriptView, ScriptLog, Link, RemoteSession, RemoteStatus } from "../api";
 
 export interface Fixture {
   workspaces: Workspace[];
@@ -199,6 +199,8 @@ export const state: {
   integrationLogs: ScriptLog[];
   links: Link[];
   remoteSessions: RemoteSession[];
+  /** what remote_status answers; the remote_* fakes change it */
+  remote: RemoteStatus;
   models: ModelOption[];
   /** what session_commands_list answers */
   commands: SlashCommand[];
@@ -226,6 +228,7 @@ export const state: {
   integrationLogs: [],
   links: [],
   remoteSessions: [],
+  remote: { ...remoteIdle },
   models: defaultModels(),
   commands: defaultCommands(),
   files: defaultFiles(),
@@ -269,6 +272,7 @@ export const reset = (fx: Fixture = defaultFixture()) => {
   state.integrationLogs = [];
   state.links = [];
   state.remoteSessions = [];
+  state.remote = { ...remoteIdle };
   state.models = defaultModels();
   state.commands = defaultCommands();
   state.files = defaultFiles();
@@ -880,10 +884,21 @@ const fns = {
     const file = `${id}.${pdf ? "pdf" : "png"}`;
     return { path: `/Users/you/.hadron/attachments/2026-11-09/${file}`, url: pdf ? "" : `/attachments/2026-11-09/${file}`, mime: pdf ? "application/pdf" : "image/png", size: atob(a.data).length, name: a.name ?? "" };
   }),
-  remote_status: vi.fn(async () => ({ ...remoteIdle })),
-  remote_pair: vi.fn(async (a: { code: string; workspace_id: string }) => ({ ...remoteIdle, paired: true, enabled: true, state: "online" as const, remote_workspace_name: "Personal", local_workspace_id: a.workspace_id, local_workspace_name: "Acme", device_id: "device-1" })),
-  remote_unpair: vi.fn(async () => ({ ...remoteIdle })),
-  remote_enable: vi.fn(async (a: { enabled: boolean }) => ({ ...remoteIdle, paired: true, enabled: a.enabled, state: a.enabled ? ("online" as const) : ("off" as const), device_id: "device-1" })),
+  remote_status: vi.fn(async () => ({ ...state.remote })),
+  remote_pair: vi.fn(async (a: { code: string; workspace_id: string }) => {
+    if (a.code === "BAD") throw new Error("the pairing code is not valid or has expired");
+    const w = state.fx.workspaces.find((x) => x.id === a.workspace_id);
+    state.remote = { ...remoteIdle, paired: true, enabled: true, state: "online" as const, remote_workspace_name: "Pessoal", local_workspace_id: a.workspace_id, local_workspace_name: w?.name ?? "", device_id: "device-1" };
+    return { ...state.remote };
+  }),
+  remote_unpair: vi.fn(async () => {
+    state.remote = { ...remoteIdle };
+    return { ...state.remote };
+  }),
+  remote_enable: vi.fn(async (a: { enabled: boolean }) => {
+    state.remote = { ...state.remote, enabled: a.enabled, state: a.enabled ? ("online" as const) : ("off" as const) };
+    return { ...state.remote };
+  }),
   remote_file_send: vi.fn(async () => ({ file_id: "file-1", name: "out.txt", size: 3, sha256: "abc" })),
   client_log: vi.fn(async () => ({})),
   chooseFolder: vi.fn(async (_start: string) => ""),
