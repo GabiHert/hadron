@@ -125,6 +125,8 @@ const defaultDash = (): BlockView[] => [
   dashBlock("b3", { position: 2, type: "planner", title: "Planner's summary", span: 2 }),
 ];
 
+const remoteIdle = { available: true, paired: false, enabled: false, state: "unpaired" as const, since: "", remote_workspace_name: "", local_workspace_id: "", local_workspace_name: "", device_id: "", last_error: "", pending: 0 };
+
 export const defaultNotifications = (): NotificationsOut => ({
   settings: { enabled: true, events: { needs_you: true, done: true, blocked: true, planner_reply: true, message: true }, muted_workspaces: [], sound: "off" },
   status: { permission: "allowed", alert_style: "banner" },
@@ -878,6 +880,11 @@ const fns = {
     const file = `${id}.${pdf ? "pdf" : "png"}`;
     return { path: `/Users/you/.hadron/attachments/2026-11-09/${file}`, url: pdf ? "" : `/attachments/2026-11-09/${file}`, mime: pdf ? "application/pdf" : "image/png", size: atob(a.data).length, name: a.name ?? "" };
   }),
+  remote_status: vi.fn(async () => ({ ...remoteIdle })),
+  remote_pair: vi.fn(async (a: { code: string; workspace_id: string }) => ({ ...remoteIdle, paired: true, enabled: true, state: "online" as const, remote_workspace_name: "Personal", local_workspace_id: a.workspace_id, local_workspace_name: "Acme", device_id: "device-1" })),
+  remote_unpair: vi.fn(async () => ({ ...remoteIdle })),
+  remote_enable: vi.fn(async (a: { enabled: boolean }) => ({ ...remoteIdle, paired: true, enabled: a.enabled, state: a.enabled ? ("online" as const) : ("off" as const), device_id: "device-1" })),
+  remote_file_send: vi.fn(async () => ({ file_id: "file-1", name: "out.txt", size: 3, sha256: "abc" })),
   client_log: vi.fn(async () => ({})),
   chooseFolder: vi.fn(async (_start: string) => ""),
   onChanged: vi.fn(() => () => {}),

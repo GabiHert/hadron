@@ -1832,3 +1832,25 @@ export const theme_delete = (a: { id: string }) => call<import("./theme").ThemeC
 
 export type SoundKind = "needs_you" | "back_to_work";
 export const sound_preview = (a: { sound: SoundKind; volume?: number }) => call<{ played: SoundKind; volume: number }>("sound_preview", a);
+
+// ---- remote access ----
+
+export interface RemoteStatus {
+  available: boolean;
+  paired: boolean;
+  enabled: boolean;
+  state: "unavailable" | "unpaired" | "off" | "connecting" | "online" | "offline";
+  since: string;
+  remote_workspace_name: string;
+  local_workspace_id: string;
+  local_workspace_name: string;
+  device_id: string;
+  last_error: string;
+  pending: number;
+}
+export const remote_status = () => call<RemoteStatus>("remote_status", {});
+export const remote_pair = (a: { code: string; workspace_id: string }) => call<RemoteStatus>("remote_pair", a);
+export const remote_unpair = () => call<RemoteStatus>("remote_unpair", {});
+export const remote_enable = (a: { enabled: boolean }) => call<RemoteStatus>("remote_enable", a);
+export const remote_file_send = (a: { in_reply_to: string; path: string }) =>
+  call<{ file_id: string; name: string; size: number; sha256: string }>("remote_file_send", a);

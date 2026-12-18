@@ -43,18 +43,26 @@ type Config struct {
 	// PlannerRunning says whether the paired workspace's planner runs; the heartbeat reports it.
 	// Nil means false.
 	PlannerRunning func() bool
+	// Manifest builds the capability manifest the worker publishes; nil means none is published.
+	Manifest func(ctx context.Context) (Manifest, error)
 	// OnChange is called after the status changed; it may be nil.
 	OnChange func()
 }
 
 // Status is what the Settings tab shows.
 type Status struct {
-	Available, Paired, Enabled bool
+	Available bool `json:"available"`
+	Paired    bool `json:"paired"`
+	Enabled   bool `json:"enabled"`
 	// State is unavailable | unpaired | off | connecting | online | offline.
-	State                                                      string
-	Since                                                      time.Time // last success (online) or first failure (offline)
-	RemoteWorkspaceName, LocalWorkspaceID, DeviceID, LastError string
-	Pending                                                    int // inbox items not yet done, blocked, failed, cancelled or ignored
+	State               string    `json:"state"`
+	Since               time.Time `json:"since"` // last success (online) or first failure (offline)
+	RemoteWorkspaceName string    `json:"remote_workspace_name"`
+	LocalWorkspaceID    string    `json:"local_workspace_id"`
+	DeviceID            string    `json:"device_id"`
+	LastError           string    `json:"last_error"`
+	// Pending counts inbox items not yet done, blocked, failed, cancelled or ignored.
+	Pending int `json:"pending"`
 }
 
 // Worker long-polls the mailbox, keeps what arrives in SQLite and sends events back.
@@ -67,6 +75,8 @@ type Worker struct {
 	wake         chan struct{} // restart the poller (pair, enable)
 	procWake     chan struct{} // a received item is waiting
 	emitWake     chan struct{} // an outbox event was queued
+	manifestWake chan struct{} // the worker just connected
+	lastManifest int64         // version of the last manifest the server took; only the manifest loop touches it
 	stateMu      sync.Mutex    // serializes read-modify-write of remote_state
 	mu           sync.Mutex
 	online       bool
@@ -92,11 +102,12 @@ func New(cfg Config) *Worker {
 	}
 	w := &Worker{
 		cfg: cfg, clk: cfg.Clock, bo: cfg.Backoff,
-		tr:        &Transport{Server: cfg.Server, HTTP: hc, Creds: cfg.Creds},
-		wake:      make(chan struct{}, 1),
-		procWake:  make(chan struct{}, 1),
-		emitWake:  make(chan struct{}, 1),
-		lostLease: map[string]bool{},
+		tr:           &Transport{Server: cfg.Server, HTTP: hc, Creds: cfg.Creds},
+		wake:         make(chan struct{}, 1),
+		procWake:     make(chan struct{}, 1),
+		emitWake:     make(chan struct{}, 1),
+		manifestWake: make(chan struct{}, 1),
+		lostLease:    map[string]bool{},
 	}
 	w.closeIdle = hc.CloseIdleConnections
 	return w
@@ -122,11 +133,11 @@ func (w *Worker) logErr(msg string, err error) {
 	w.cfg.Log.Warn(msg, "error", err.Error())
 }
 
-// Run starts the poller, the processor, the outbox sender and the heartbeat, and returns when ctx
-// is done and all four have stopped.
+// Run starts the poller, the processor, the outbox sender, the heartbeat and the manifest publisher,
+// and returns when ctx is done and all five have stopped.
 func (w *Worker) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){w.pollLoop, w.processLoop, w.outboxLoop, w.heartbeatLoop} {
+	for _, f := range []func(context.Context){w.pollLoop, w.processLoop, w.outboxLoop, w.heartbeatLoop, w.manifestLoop} {
 		wg.Add(1)
 		go func(f func(context.Context)) {
 			defer wg.Done()
@@ -229,6 +240,7 @@ func (w *Worker) markOK() {
 	w.mu.Unlock()
 	if !was {
 		_ = w.updateState(func(st *domain.RemoteState) { st.LastOKAt, st.LastError = time.Now().UTC(), "" })
+		poke(w.manifestWake)
 		w.changed()
 	}
 }

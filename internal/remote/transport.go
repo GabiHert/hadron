@@ -114,14 +114,6 @@ type Event struct {
 	FileIDs   []string  `json:"file_ids"`
 }
 
-// Manifest tells the phone what this Hadron can do.
-type Manifest struct {
-	Version      int            `json:"version"`
-	GeneratedAt  time.Time      `json:"generated_at"`
-	Summary      string         `json:"summary"`
-	Capabilities map[string]any `json:"capabilities"`
-}
-
 // FileInfo describes an uploaded file.
 type FileInfo struct {
 	FileID    string `json:"file_id"`

@@ -2766,6 +2766,49 @@
     ]
   },
   {
+    "name": "remote_enable",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "enabled",
+        "required": true,
+        "type": "boolean"
+      }
+    ]
+  },
+  {
+    "name": "remote_file_send",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "in_reply_to",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "path",
+        "required": true,
+        "type": "string"
+      }
+    ]
+  },
+  {
+    "name": "remote_pair",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "code",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "workspace_id",
+        "required": true,
+        "type": "string"
+      }
+    ]
+  },
+  {
     "name": "remote_session_list",
     "mutates": false,
     "fields": [
@@ -2859,6 +2902,16 @@
         "type": "string"
       }
     ]
+  },
+  {
+    "name": "remote_status",
+    "mutates": false,
+    "fields": null
+  },
+  {
+    "name": "remote_unpair",
+    "mutates": true,
+    "fields": null
   },
   {
     "name": "routine_create",

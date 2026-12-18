@@ -3,13 +3,16 @@ export PATH := $(HOME)/.gvm/pkgsets/go1.26.5/global/bin:$(HOME)/.gvm/gos/go1.26.
 .PHONY: dev build demo release test test-go test-fe voice-smoke stt mic tts
 APP := build/bin/Hadron.app
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# make build REMOTE_SERVER=https://... bakes the phone app's mailbox server into this build.
+# Empty means remote access reports itself unavailable.
+REMOTE_SERVER ?=
 
 dev:
 	wails dev
 
 # VERSION is baked into the binary: make build VERSION=v0.0.1-test
 build: stt tts mic
-	MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS=-mmacosx-version-min=14.0 CGO_LDFLAGS=-mmacosx-version-min=14.0 wails build -platform darwin/arm64 -ldflags "-X github.com/GabiHert/hadron/internal/run.Version=$(VERSION)"
+	MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS=-mmacosx-version-min=14.0 CGO_LDFLAGS=-mmacosx-version-min=14.0 wails build -platform darwin/arm64 -ldflags "-X github.com/GabiHert/hadron/internal/run.Version=$(VERSION) -X github.com/GabiHert/hadron/internal/remote.DefaultServer=$(REMOTE_SERVER)"
 	touch frontend/dist/.gitkeep
 	bash scripts/bundle-voice.sh $(APP)
 	if [ -n "$(DEMO)" ]; then bash scripts/demo-bundle.sh $(APP); fi

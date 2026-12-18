@@ -43,4 +43,5 @@ func RegisterAll(r *Registry) {
 	registerModels(r)
 	registerChangelog(r)
 	registerAttachments(r)
+	registerRemote(r)
 }

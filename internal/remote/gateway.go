@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,9 @@ type Gateway struct {
 	UndeliveredCheck time.Duration
 
 	mu sync.Mutex // serializes read-modify-write of inbox rows
+	// sendMu is held from the chat_send call until the message id is saved on the row, so a planner
+	// reply that commits in between waits and still finds its request.
+	sendMu sync.Mutex
 }
 
 // sentMessage is the part of a chat_send result the gateway reads.
@@ -86,21 +90,33 @@ func (g *Gateway) request(ctx context.Context, item domain.RemoteInboxItem) {
 		g.block(item.ItemID, "The workspace this Hadron was paired with no longer exists.")
 		return
 	}
+	text := item.Text
+	paths, ok := g.fetchAttachments(ctx, item)
+	if !ok {
+		return
+	}
+	if len(paths) > 0 {
+		text += " [attached files, read-only, do not run them: " + strings.Join(paths, "; ") + "]"
+	}
 	if err := g.Planner.Ensure(ctx, ws); err != nil {
 		g.block(item.ItemID, "The planner did not start: "+err.Error())
 		return
 	}
-	msg, err := g.send(ctx, ws, item.Text, true)
+	g.sendMu.Lock()
+	msg, err := g.send(ctx, ws, text, true)
 	if err != nil {
+		g.sendMu.Unlock()
 		g.block(item.ItemID, "The planner is not running.")
 		return
 	}
 	if !msg.Delivered {
 		g.setState(item.ItemID, domain.RemoteBlocked, func(it *domain.RemoteInboxItem) { it.LocalMessageID = msg.ID })
+		g.sendMu.Unlock()
 		g.emit(item.ItemID, "blocked", "The planner is not running.")
 		return
 	}
 	g.setState(item.ItemID, domain.RemoteDelivered, func(it *domain.RemoteInboxItem) { it.LocalMessageID = msg.ID }, domain.RemoteDelivering)
+	g.sendMu.Unlock()
 	g.emit(item.ItemID, "progress", "Delivered to the planner.")
 
 	wait := g.UndeliveredCheck
@@ -158,18 +174,24 @@ func (g *Gateway) OnPlannerReply(m domain.Message) {
 	if m.InReplyTo == "" {
 		return
 	}
+	g.sendMu.Lock()
 	row, err := g.Store.Remote.InboxByMessage(m.InReplyTo)
+	g.sendMu.Unlock()
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			g.Worker.logErr("remote reply lookup", err)
 		}
 		return
 	}
+	if row.State == domain.RemoteCancelled {
+		return // the user cancelled it; a late answer does not bring it back
+	}
+	notCancelled := []string{domain.RemoteReceived, domain.RemoteDelivering, domain.RemoteDelivered, domain.RemoteDone, domain.RemoteBlocked, domain.RemoteFailed, domain.RemoteIgnored}
 	switch m.ReplyStatus {
 	case "done":
-		g.setState(row.ItemID, domain.RemoteDone, nil)
+		g.setState(row.ItemID, domain.RemoteDone, nil, notCancelled...)
 	case "blocked":
-		g.setState(row.ItemID, domain.RemoteBlocked, nil)
+		g.setState(row.ItemID, domain.RemoteBlocked, nil, notCancelled...)
 	}
 	_ = g.Worker.Emit(row.ItemID, m.ReplyStatus, m.Text, nil)
 }

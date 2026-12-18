@@ -143,6 +143,8 @@ type Deps struct {
 	// PlannerReplied gets each committed chat_post that names the message it answers (in_reply_to).
 	// The remote worker maps it to the request that message carried. It may be nil.
 	PlannerReplied func(m domain.Message)
+	// Remote is the remote worker. Nil in most tests: the remote_* actions then say remote access is not available.
+	Remote RemoteControl
 }
 
 // Spec describes an action.
