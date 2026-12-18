@@ -57,6 +57,7 @@ type Store struct {
 	Routines       *Routines
 	Discovered     *Discovered
 	FreeSessions   *FreeSessions
+	Remote         *Remote
 }
 
 // queryer is what both *sql.DB and *sql.Tx offer, so a repo method can run in either.
@@ -115,6 +116,7 @@ func (s *Store) wire() {
 	s.Settings = &Settings{s}
 	s.Feedback = &Feedback{s}
 	s.FreeSessions = &FreeSessions{s}
+	s.Remote = &Remote{s}
 }
 
 // Tx runs fn in a transaction and commits it, or rolls back when fn returns an error. fn gets a
