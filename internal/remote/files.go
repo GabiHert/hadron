@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/GabiHert/hadron/internal/domain"
 )
@@ -189,12 +191,27 @@ func (w *Worker) SendFile(ctx context.Context, inReplyTo, path string) (FileInfo
 	if fi.Size() > MaxFileBytes {
 		return FileInfo{}, fmt.Errorf("%s is %d MB; the limit is 25 MB", path, fi.Size()>>20)
 	}
-	f, err := os.Open(real)
+	if AfterSendFileChecks != nil {
+		AfterSendFileChecks()
+	}
+	// Open without following a symlink, then check the handle itself: it must be the file that was
+	// checked above and still a regular file. What is read is capped, so a file that grows is refused.
+	f, err := os.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return FileInfo{}, fmt.Errorf("%s changed while it was being sent", path)
+	}
+	defer f.Close()
+	if hfi, err := f.Stat(); err != nil || !hfi.Mode().IsRegular() || !os.SameFile(fi, hfi) {
+		return FileInfo{}, fmt.Errorf("%s changed while it was being sent", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
 	if err != nil {
 		return FileInfo{}, err
 	}
-	defer f.Close()
-	info, err := w.tr.UploadFile(ctx, row.RemoteRequestID, filepath.Base(path), f)
+	if int64(len(data)) > MaxFileBytes {
+		return FileInfo{}, fmt.Errorf("%s is over 25 MB; the limit is 25 MB", path)
+	}
+	info, err := w.tr.UploadFile(ctx, row.RemoteRequestID, filepath.Base(path), bytes.NewReader(data))
 	if err != nil {
 		return FileInfo{}, err
 	}
@@ -203,3 +220,7 @@ func (w *Worker) SendFile(ctx context.Context, inReplyTo, path string) (FileInfo
 	}
 	return info, nil
 }
+
+// AfterSendFileChecks is a test hook, called once SendFile has checked a path and before it reads
+// the file. It is nil outside tests.
+var AfterSendFileChecks func()

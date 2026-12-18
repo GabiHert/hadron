@@ -39,12 +39,12 @@ type sentMessage struct {
 }
 
 // setState re-reads the row and sets its state; from, when given, limits it to rows in those states.
-func (g *Gateway) setState(itemID, state string, edit func(*domain.RemoteInboxItem), from ...string) {
+func (g *Gateway) setState(itemID, state string, edit func(*domain.RemoteInboxItem), from ...string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	it, err := g.Store.Remote.InboxItem(itemID)
 	if err != nil {
-		return
+		return false
 	}
 	if len(from) > 0 {
 		ok := false
@@ -52,23 +52,26 @@ func (g *Gateway) setState(itemID, state string, edit func(*domain.RemoteInboxIt
 			ok = ok || it.State == s
 		}
 		if !ok {
-			return
+			return false
 		}
 	}
 	it.State = state
 	if edit != nil {
 		edit(&it)
 	}
-	_ = g.Store.Remote.UpdateInbox(&it)
+	return g.Store.Remote.UpdateInbox(&it) == nil
 }
 
 func (g *Gateway) emit(itemID, kind, text string) {
 	_ = g.Worker.Emit(itemID, kind, text, nil)
 }
 
+// block ends a request that is being delivered. A row that left delivering, such as one the server
+// cancelled, stays as it is and the phone gets no event.
 func (g *Gateway) block(itemID, text string) {
-	g.setState(itemID, domain.RemoteBlocked, func(it *domain.RemoteInboxItem) { it.LastError = text })
-	g.emit(itemID, "blocked", text)
+	if g.setState(itemID, domain.RemoteBlocked, func(it *domain.RemoteInboxItem) { it.LastError = text }, domain.RemoteDelivering) {
+		g.emit(itemID, "blocked", text)
+	}
 }
 
 // Process handles one received item.
@@ -84,7 +87,11 @@ func (g *Gateway) Process(ctx context.Context, item domain.RemoteInboxItem) {
 }
 
 func (g *Gateway) request(ctx context.Context, item domain.RemoteInboxItem) {
-	g.setState(item.ItemID, domain.RemoteDelivering, nil)
+	// Only a received row starts delivery: the poller marks a request the server cancelled at ack
+	// time as cancelled, and that must stay.
+	if !g.setState(item.ItemID, domain.RemoteDelivering, nil, domain.RemoteReceived) {
+		return
+	}
 	ws := item.LocalWorkspaceID
 	if _, err := g.Store.Workspaces.Get(ws); err != nil {
 		g.block(item.ItemID, "The workspace this Hadron was paired with no longer exists.")
@@ -103,6 +110,10 @@ func (g *Gateway) request(ctx context.Context, item domain.RemoteInboxItem) {
 		return
 	}
 	g.sendMu.Lock()
+	if row, err := g.Store.Remote.InboxItem(item.ItemID); err != nil || row.State != domain.RemoteDelivering {
+		g.sendMu.Unlock() // cancelled while the files downloaded or the planner started
+		return
+	}
 	msg, err := g.send(ctx, ws, text, true)
 	if err != nil {
 		g.sendMu.Unlock()
@@ -110,9 +121,11 @@ func (g *Gateway) request(ctx context.Context, item domain.RemoteInboxItem) {
 		return
 	}
 	if !msg.Delivered {
-		g.setState(item.ItemID, domain.RemoteBlocked, func(it *domain.RemoteInboxItem) { it.LocalMessageID = msg.ID })
+		blocked := g.setState(item.ItemID, domain.RemoteBlocked, func(it *domain.RemoteInboxItem) { it.LocalMessageID = msg.ID }, domain.RemoteDelivering)
 		g.sendMu.Unlock()
-		g.emit(item.ItemID, "blocked", "The planner is not running.")
+		if blocked {
+			g.emit(item.ItemID, "blocked", "The planner is not running.")
+		}
 		return
 	}
 	g.setState(item.ItemID, domain.RemoteDelivered, func(it *domain.RemoteInboxItem) { it.LocalMessageID = msg.ID }, domain.RemoteDelivering)

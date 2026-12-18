@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/GabiHert/hadron/internal/domain"
+	"github.com/GabiHert/hadron/internal/remote"
 	"github.com/GabiHert/hadron/internal/testwait"
 )
 
@@ -213,6 +214,52 @@ func TestRemoteFileSend(t *testing.T) {
 	for _, f := range r.mb.Files() {
 		if f.Name == "hosts" || f.Name == "big.bin" || f.Name == "x.txt" {
 			t.Fatalf("a refused file was uploaded: %+v", f)
+		}
+	}
+}
+
+// A request the server cancelled at ack time is marked cancelled by the poll goroutine while the
+// gateway may already hold the stale item: the gateway must neither type it nor move the row.
+func TestServerCancelledRequestIsNotDelivered(t *testing.T) {
+	r := newGWRig(t, false, 5*time.Second)
+	stale := r.insert(domain.RemoteInboxItem{ItemID: "item-sc", Kind: domain.RemoteKindRequest, RemoteRequestID: "req-sc", Text: "do not type me"})
+	cancelled := stale
+	cancelled.State = domain.RemoteCancelled
+	if err := r.st.Remote.UpdateInbox(&cancelled); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.Process(r.ctx, stale) // the item as processLoop read it, before the ack landed
+	if got := r.item("item-sc").State; got != domain.RemoteCancelled {
+		t.Fatalf("state = %s, want cancelled", got)
+	}
+	if got := r.typed(); got != "" {
+		t.Fatalf("a cancelled request was typed: %q", got)
+	}
+	if evs, _ := r.st.Remote.DueEvents(time.Now().Add(time.Hour), 10); len(evs) != 0 || len(r.mb.Events("req-sc")) != 0 {
+		t.Fatalf("events for a cancelled request: %+v", evs)
+	}
+}
+
+// The file grows past the cap after the checks: the read is limited and the upload refused.
+func TestRemoteFileSendRefusesAFileThatGrows(t *testing.T) {
+	r := newGWRig(t, false, 5*time.Second)
+	r.insert(domain.RemoteInboxItem{ItemID: "item-g", Kind: domain.RemoteKindRequest, RemoteRequestID: testRequestID, State: domain.RemoteDelivered, LocalMessageID: "msg-g"})
+	p := filepath.Join(r.ws.Root, "grow.bin")
+	if err := os.WriteFile(p, []byte("small"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remote.AfterSendFileChecks = func() {
+		f, _ := os.OpenFile(p, os.O_WRONLY, 0)
+		_ = f.Truncate(remote.MaxFileBytes + 10)
+		f.Close()
+	}
+	t.Cleanup(func() { remote.AfterSendFileChecks = nil })
+	if _, err := r.w.SendFile(r.ctx, "msg-g", p); err == nil || !strings.Contains(err.Error(), "limit is 25 MB") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, f := range r.mb.Files() {
+		if f.Name == "grow.bin" {
+			t.Fatal("a grown file was uploaded")
 		}
 	}
 }
