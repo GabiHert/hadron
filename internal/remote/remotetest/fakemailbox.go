@@ -107,6 +107,7 @@ type FakeMailbox struct {
 	failed      int
 	hold        time.Duration
 	heartbeats  int
+	plannerUp   bool
 	refreshes   int
 	unpaired    bool
 	pairBodies  []map[string]string
@@ -298,6 +299,13 @@ func (m *FakeMailbox) SetAckHook(f func(itemID string)) {
 	m.ackHook = f
 }
 
+// HeartbeatPlannerRunning is the planner_running of the last heartbeat.
+func (m *FakeMailbox) HeartbeatPlannerRunning() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.plannerUp
+}
+
 // Heartbeats is the number of heartbeats received.
 func (m *FakeMailbox) Heartbeats() int {
 	m.mu.Lock()
@@ -395,6 +403,11 @@ func (m *FakeMailbox) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && p == "/v1/device/heartbeat":
 		m.mu.Lock()
 		m.heartbeats++
+		var hb struct {
+			PlannerRunning bool `json:"planner_running"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&hb)
+		m.plannerUp = hb.PlannerRunning
 		m.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPut && p == "/v1/device/manifest":

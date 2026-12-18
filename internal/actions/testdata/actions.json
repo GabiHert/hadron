@@ -518,6 +518,16 @@
         "name": "text",
         "required": true,
         "type": "string"
+      },
+      {
+        "name": "in_reply_to",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "reply_status",
+        "required": false,
+        "type": "string"
       }
     ]
   },
@@ -570,6 +580,11 @@
         "name": "via",
         "required": false,
         "type": "string"
+      },
+      {
+        "name": "reply_ref",
+        "required": false,
+        "type": "boolean"
       }
     ]
   },

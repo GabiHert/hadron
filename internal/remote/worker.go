@@ -40,6 +40,9 @@ type Config struct {
 	// Process handles one received inbox item at a time, in arrival order (the planner gateway).
 	// Nil leaves items in state received.
 	Process func(ctx context.Context, item domain.RemoteInboxItem)
+	// PlannerRunning says whether the paired workspace's planner runs; the heartbeat reports it.
+	// Nil means false.
+	PlannerRunning func() bool
 	// OnChange is called after the status changed; it may be nil.
 	OnChange func()
 }
@@ -633,7 +636,7 @@ func (w *Worker) heartbeatLoop(ctx context.Context) {
 		if !on || !w.active() {
 			continue
 		}
-		if err := w.tr.Heartbeat(ctx, w.cfg.Version, false); err != nil {
+		if err := w.tr.Heartbeat(ctx, w.cfg.Version, w.cfg.PlannerRunning != nil && w.cfg.PlannerRunning()); err != nil {
 			if isRevoked(err) {
 				w.handleRevoked()
 			} else if errors.Is(err, ErrNeedsPairing) {

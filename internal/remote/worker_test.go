@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -451,4 +452,20 @@ func TestWorkerStopsWithoutLeaks(t *testing.T) {
 		t.Fatal("Run did not return after cancel")
 	}
 	testwait.Until(t, "goroutines to return to the baseline", func() bool { return runtime.NumGoroutine() <= base+1 })
+}
+
+func TestHeartbeatReportsThePlanner(t *testing.T) {
+	var up atomic.Bool
+	r := newRig(t, nil, func(c *Config) {
+		c.HeartbeatEvery = 20 * time.Millisecond
+		c.PlannerRunning = up.Load
+	})
+	r.run()
+	r.pair(t)
+	testwait.Until(t, "a heartbeat", func() bool { return r.mb.Heartbeats() > 0 })
+	if r.mb.HeartbeatPlannerRunning() {
+		t.Fatal("planner_running was true with no planner")
+	}
+	up.Store(true)
+	testwait.Until(t, "planner_running true", func() bool { return r.mb.HeartbeatPlannerRunning() })
 }

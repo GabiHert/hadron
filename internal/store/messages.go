@@ -9,13 +9,13 @@ import (
 // Messages is the repo for chat messages.
 type Messages struct{ s *Store }
 
-const msgCols = `id, created_at, updated_at, workspace_id, channel, author, kind, report_kind, text, widget_title, widget_html, delivered, reason, question_id`
+const msgCols = `id, created_at, updated_at, workspace_id, channel, author, kind, report_kind, text, widget_title, widget_html, delivered, reason, question_id, in_reply_to, reply_status`
 
 func scanMessage(r scanner) (domain.Message, error) {
 	var m domain.Message
 	var cr, up string
 	var del int
-	err := r.Scan(&m.ID, &cr, &up, &m.WorkspaceID, &m.Channel, &m.Author, &m.Kind, &m.ReportKind, &m.Text, &m.WidgetTitle, &m.WidgetHTML, &del, &m.Reason, &m.QuestionID)
+	err := r.Scan(&m.ID, &cr, &up, &m.WorkspaceID, &m.Channel, &m.Author, &m.Kind, &m.ReportKind, &m.Text, &m.WidgetTitle, &m.WidgetHTML, &del, &m.Reason, &m.QuestionID, &m.InReplyTo, &m.ReplyStatus)
 	m.CreatedAt, m.UpdatedAt, m.Delivered = parseTS(cr), parseTS(up), del == 1
 	return m, err
 }
@@ -26,8 +26,8 @@ func (r *Messages) Create(m *domain.Message) error {
 	if m.Kind == "" {
 		m.Kind = "text"
 	}
-	_, err := r.s.q.Exec(`INSERT INTO messages (`+msgCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID, ts(m.CreatedAt), ts(m.UpdatedAt), m.WorkspaceID, m.Channel, m.Author, m.Kind, m.ReportKind, m.Text, m.WidgetTitle, m.WidgetHTML, b2i(m.Delivered), m.Reason, m.QuestionID)
+	_, err := r.s.q.Exec(`INSERT INTO messages (`+msgCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ID, ts(m.CreatedAt), ts(m.UpdatedAt), m.WorkspaceID, m.Channel, m.Author, m.Kind, m.ReportKind, m.Text, m.WidgetTitle, m.WidgetHTML, b2i(m.Delivered), m.Reason, m.QuestionID, m.InReplyTo, m.ReplyStatus)
 	return mapErr(err)
 }
 
@@ -86,7 +86,7 @@ func (r *Messages) ListNewest(workspaceID, channel, since string, limit int) ([]
 // Update writes the delivery fields and text of m.
 func (r *Messages) Update(m *domain.Message) error {
 	stamp(&m.Meta)
-	return affected(r.s.q.Exec(`UPDATE messages SET updated_at=?, text=?, delivered=?, reason=? WHERE id=?`, ts(m.UpdatedAt), m.Text, b2i(m.Delivered), m.Reason, m.ID))
+	return affected(r.s.q.Exec(`UPDATE messages SET updated_at=?, text=?, delivered=?, reason=?, in_reply_to=?, reply_status=? WHERE id=?`, ts(m.UpdatedAt), m.Text, b2i(m.Delivered), m.Reason, m.InReplyTo, m.ReplyStatus, m.ID))
 }
 
 // ChannelSummary is one channel's size and newest message.

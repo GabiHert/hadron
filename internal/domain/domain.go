@@ -190,6 +190,10 @@ type Message struct {
 	Reason      string `json:"reason"`
 	// QuestionID links a question's message and its answer to the question.
 	QuestionID string `json:"question_id"`
+	// InReplyTo is the id of the user's message a planner reply answers, and ReplyStatus how far
+	// along that answer is (progress, question, blocked or done). Both are empty on other messages.
+	InReplyTo   string `json:"in_reply_to"`
+	ReplyStatus string `json:"reply_status"`
 }
 
 // QuestionOption is one choice of a question.

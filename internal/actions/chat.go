@@ -11,6 +11,7 @@ import (
 	"github.com/GabiHert/hadron/internal/chat"
 	"github.com/GabiHert/hadron/internal/domain"
 	"github.com/GabiHert/hadron/internal/store"
+	"github.com/google/uuid"
 )
 
 // Entities of the chat actions' changed events.
@@ -45,6 +46,16 @@ type ChatUserSendIn struct {
 	Channel     string `json:"channel" jsonschema:"planner, or card:<card id, nickname or key>"`
 	Text        string `json:"text" jsonschema:"the message; control characters are stripped and it is cut at 8,000 characters"`
 	Via         string `json:"via,omitempty" jsonschema:"voice when the user said it aloud in conversation mode: the planner then hears it as spoken and answers short, for the ear; empty when typed"`
+	ReplyRef    bool   `json:"reply_ref,omitempty" jsonschema:"true to ask the planner to answer this message with chat_post in_reply_to=<this message's id>; remote requests use it"`
+}
+
+// ChatPostIn is the input of chat_post.
+type ChatPostIn struct {
+	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; defaults to the active one"`
+	Channel     string `json:"channel" jsonschema:"planner, or card:<card id, nickname or key>"`
+	Text        string `json:"text" jsonschema:"the message; control characters are stripped and it is cut at 8,000 characters"`
+	InReplyTo   string `json:"in_reply_to,omitempty" jsonschema:"the id of the user's message this answers; set it when that message asked for it (remote requests ask with in_reply_to=<id>)"`
+	ReplyStatus string `json:"reply_status,omitempty" jsonschema:"with in_reply_to: progress, question, blocked or done (the default)"`
 }
 
 // WidgetPostIn is the input of widget_post.
@@ -94,7 +105,7 @@ func registerChat(r *Registry) {
 			return c.Store.Messages.ListNewest(ch.workspaceID, ch.name, since, in.Limit)
 		})
 
-	Register(r, Spec{Name: "chat_send", Description: "Send a message as the user. On a card's channel it is typed into the planner as \"[KEY nick] text\"; on the planner channel as \"[planner] text\". User-only: see mcp.user_actions. The planner answers with chat_post.",
+	Register(r, Spec{Name: "chat_send", Description: "Send a message as the user. On a card's channel it is typed into the planner as \"[KEY nick] text\"; on the planner channel as \"[planner] text\". User-only: see mcp.user_actions. The planner answers with chat_post. reply_ref asks the planner to answer with in_reply_to.",
 		Mutates: true, Entities: []string{EntityMessages}},
 		func(ctx context.Context, c *Call, in ChatUserSendIn) (domain.Message, error) {
 			if err := c.UserOnly("chat_send"); err != nil {
@@ -118,7 +129,12 @@ func registerChat(r *Registry) {
 			if in.Via == "voice" {
 				line = chat.SpokenLine(ch.card, text)
 			}
-			return postAndRoute(c, ch, domain.Message{Author: "you", Kind: "text", Text: text}, line)
+			msg := domain.Message{Author: "you", Kind: "text", Text: text}
+			if in.ReplyRef {
+				msg.ID = uuid.NewString()
+				line += " (answer with chat_post in_reply_to=" + msg.ID + " and reply_status progress, question, blocked or done)"
+			}
+			return postAndRoute(c, ch, msg, line)
 		})
 
 	Register(r, Spec{Name: "chat_command", Description: "Send a CLI slash command (such as /compact) from a chat straight to the terminal of that channel's session: a card's channel types it into the card's session, the planner channel into the planner, then presses Enter, as session_send and planner_send do. It is never relayed to the planner as a chat line. The command is stored on the channel as a kind: command message. The text must start with one /; it fails, and stores nothing, when the session is not running; a card session that sleeps is woken first. User-only: see mcp.user_actions.",
@@ -159,9 +175,9 @@ func registerChat(r *Registry) {
 			return m, nil
 		})
 
-	Register(r, Spec{Name: "chat_post", Description: "Post the planner's reply on a channel. Only the planner (or the user, in tests) may call it. The post is stored; it is not typed anywhere.",
+	Register(r, Spec{Name: "chat_post", Description: "Post the planner's reply on a channel. Only the planner (or the user, in tests) may call it. The post is stored; it is not typed anywhere. Pass in_reply_to when the user's message asked for it, with reply_status for progress, a question, a blocker or the final answer.",
 		Mutates: true, Entities: []string{EntityMessages}},
-		func(ctx context.Context, c *Call, in ChatSendIn) (domain.Message, error) {
+		func(ctx context.Context, c *Call, in ChatPostIn) (domain.Message, error) {
 			if c.Actor.Kind != KindPlanner && c.Actor.Kind != KindYou {
 				return domain.Message{}, fmt.Errorf("chat_post is the planner's reply, and %s is not the planner. A session reports with card_report", c.Actor)
 			}
@@ -177,6 +193,23 @@ func registerChat(r *Registry) {
 				return domain.Message{}, err
 			}
 			m := domain.Message{WorkspaceID: ch.workspaceID, Channel: ch.name, Author: "planner", Kind: "text", Text: text, Delivered: true}
+			if in.ReplyStatus != "" && in.InReplyTo == "" {
+				return domain.Message{}, errors.New("reply_status needs in_reply_to")
+			}
+			if in.InReplyTo != "" {
+				status := in.ReplyStatus
+				if status == "" {
+					status = "done"
+				}
+				if !contains(reportKinds, status) {
+					return domain.Message{}, fmt.Errorf("reply_status %q must be one of %s", status, strings.Join(reportKinds, ", "))
+				}
+				asked, err := c.Store.Messages.Get(in.InReplyTo)
+				if err != nil || asked.Author != "you" || asked.WorkspaceID != ch.workspaceID {
+					return domain.Message{}, fmt.Errorf("in_reply_to %q is not a message of the user in this workspace", in.InReplyTo)
+				}
+				m.InReplyTo, m.ReplyStatus = in.InReplyTo, status
+			}
 			if err := c.Store.Messages.Create(&m); err != nil {
 				return m, err
 			}
@@ -187,6 +220,10 @@ func registerChat(r *Registry) {
 					notifyPlannerReply(deps, ws, card, text)
 					speakPlannerReply(deps, ws, card, msg)
 				})
+			}
+			if m.InReplyTo != "" && c.Deps.PlannerReplied != nil {
+				hook, msg := c.Deps.PlannerReplied, m
+				c.AfterCommit(func() { hook(msg) })
 			}
 			return m, nil
 		})

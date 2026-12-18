@@ -351,7 +351,7 @@ List the channels that have messages: the planner's and each card's, with the me
 
 ### `chat_post`
 
-Post the planner's reply on a channel. Only the planner (or the user, in tests) may call it. The post is stored; it is not typed anywhere.
+Post the planner's reply on a channel. Only the planner (or the user, in tests) may call it. The post is stored; it is not typed anywhere. Pass in_reply_to when the user's message asked for it, with reply_status for progress, a question, a blocker or the final answer.
 
 *changes data*
 
@@ -360,6 +360,8 @@ Post the planner's reply on a channel. Only the planner (or the user, in tests) 
 | `workspace_id` | string | no | the workspace; defaults to the active one |
 | `channel` | string | yes | planner, or card:<card id, nickname or key> |
 | `text` | string | yes | the message; control characters are stripped and it is cut at 8,000 characters |
+| `in_reply_to` | string | no | the id of the user's message this answers; set it when that message asked for it (remote requests ask with in_reply_to=<id>) |
+| `reply_status` | string | no | with in_reply_to: progress, question, blocked or done (the default) |
 
 ### `chat_read`
 
@@ -376,7 +378,7 @@ Read a channel's messages, oldest first. Optionally only those after a time, or 
 
 ### `chat_send`
 
-Send a message as the user. On a card's channel it is typed into the planner as "[KEY nick] text"; on the planner channel as "[planner] text". User-only: see mcp.user_actions. The planner answers with chat_post.
+Send a message as the user. On a card's channel it is typed into the planner as "[KEY nick] text"; on the planner channel as "[planner] text". User-only: see mcp.user_actions. The planner answers with chat_post. reply_ref asks the planner to answer with in_reply_to.
 
 *changes data*
 
@@ -386,6 +388,7 @@ Send a message as the user. On a card's channel it is typed into the planner as 
 | `channel` | string | yes | planner, or card:<card id, nickname or key> |
 | `text` | string | yes | the message; control characters are stripped and it is cut at 8,000 characters |
 | `via` | string | no | voice when the user said it aloud in conversation mode: the planner then hears it as spoken and answers short, for the ear; empty when typed |
+| `reply_ref` | boolean | no | true to ask the planner to answer this message with chat_post in_reply_to=<this message's id>; remote requests use it |
 
 ## chip
 

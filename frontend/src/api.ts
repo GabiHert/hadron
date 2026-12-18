@@ -516,6 +516,9 @@ export interface Message {
   widget_title: string;
   widget_html: string;
   delivered: boolean;
+  /** the user message a planner reply answers, and how far along it is */
+  in_reply_to?: string;
+  reply_status?: string;
   /** why the planner did not receive it, such as planner_not_running */
   reason: string;
   /** set on a question's report and on its answer */
@@ -531,10 +534,16 @@ export interface ChannelSummary {
 }
 export const chat_list = (a: { workspace_id?: string } = {}) => call<ChannelSummary[]>("chat_list", a);
 export const chat_read = (a: { workspace_id?: string; channel: string; since?: string; limit?: number }) => call<Message[]>("chat_read", a);
-export const chat_send = (a: { workspace_id?: string; channel: string; text: string; via?: "voice" }) => call<Message>("chat_send", a);
+export const chat_send = (a: { workspace_id?: string; channel: string; text: string; via?: "voice"; reply_ref?: boolean }) => call<Message>("chat_send", a);
 /** Types a /command into the channel's session terminal (a card's, or the planner's) and stores it; never relayed to the planner. */
 export const chat_command = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_command", a);
-export const chat_post = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_post", a);
+export const chat_post = (a: {
+  workspace_id?: string;
+  channel: string;
+  text: string;
+  in_reply_to?: string;
+  reply_status?: "progress" | "question" | "blocked" | "done";
+}) => call<Message>("chat_post", a);
 
 // ---- the composer's / and @ menus ----
 /** Whose folder and commands the composer completes against: a card, or the planner. */

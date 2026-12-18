@@ -140,6 +140,9 @@ type Deps struct {
 	VoiceTalk *voice.Conversation
 	// VoiceDevices lists the Mac's microphones and speakers; nil in tests.
 	VoiceDevices func(ctx context.Context) (voice.DeviceList, error)
+	// PlannerReplied gets each committed chat_post that names the message it answers (in_reply_to).
+	// The remote worker maps it to the request that message carried. It may be nil.
+	PlannerReplied func(m domain.Message)
 }
 
 // Spec describes an action.

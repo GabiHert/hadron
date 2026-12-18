@@ -7,6 +7,9 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Added
+- The planner can answer a specific message: chat_post takes in_reply_to and reply_status, and chat_send can ask for them with reply_ref.
+
 ## [0.2.53] - 2026-12-06
 
 ### Added
