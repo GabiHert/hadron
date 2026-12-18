@@ -213,3 +213,28 @@ func TestRemoteApprovalRequest(t *testing.T) {
 	fr.approveErr = errors.New("not_a_remote_request")
 	h.fails("remote_approval_request", args, "not_a_remote_request")
 }
+
+func TestRemoteApprovalRequestLimits(t *testing.T) {
+	fr := &fakeRemote{status: remote.Status{Available: true, State: "online"}}
+	h := newRemoteHarness(t, fr)
+	w := h.workspace("Acme")
+	pl := Actor{Kind: KindPlanner, WorkspaceID: w.ID}
+	bad := map[string]m{
+		"blank operation": {"in_reply_to": "msg-1", "operation": "  ", "summary": "x"},
+		"long operation":  {"in_reply_to": "msg-1", "operation": strings.Repeat("a", 201), "summary": "x"},
+		"big params":      {"in_reply_to": "msg-1", "operation": "deploy", "params": m{"blob": strings.Repeat("a", 17<<10)}, "summary": "x"},
+	}
+	for name, args := range bad {
+		err := h.as(pl, "remote_approval_request", args, nil)
+		if err == nil || !strings.Contains(err.Error(), "invalid_approval") {
+			t.Errorf("%s: err = %v, want invalid_approval", name, err)
+		}
+	}
+	if len(fr.calls) != 0 {
+		t.Fatalf("an invalid approval reached the worker: %v", fr.calls)
+	}
+	ok := m{"in_reply_to": "msg-1", "operation": strings.Repeat("a", 200), "summary": "x"}
+	if err := h.as(pl, "remote_approval_request", ok, nil); err != nil {
+		t.Fatalf("200-character operation: %v", err)
+	}
+}

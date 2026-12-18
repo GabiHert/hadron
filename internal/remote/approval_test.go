@@ -70,12 +70,13 @@ func TestApprovalDecisionReachesPlanner(t *testing.T) {
 	id := r.waitDelivered(sent.ItemID)
 	r.waitKinds(sent.RequestID, "progress")
 
-	for _, decision := range []string{"approved", "rejected"} {
+	for _, word := range [][2]string{{"approve", "approved"}, {"reject", "rejected"}} {
+		serverWord, decision := word[0], word[1]
 		aid, err := r.w.RequestApproval(r.ctx, id, "deploy", json.RawMessage(`{}`), "Deploy?")
 		if err != nil {
 			t.Fatal(err)
 		}
-		dec := r.mb.EnqueueApproval(sent.RequestID, aid, decision)
+		dec := r.mb.EnqueueApproval(sent.RequestID, aid, serverWord)
 		want := "[planner · spoken] Remote approval " + aid + ": " + decision + " (answer with chat_post in_reply_to=" + id + " and reply_status progress, question, blocked or done)"
 		testwait.Until(t, "the "+decision+" line", func() bool { return strings.Contains(r.typed(), want) })
 		testwait.Until(t, "decision item handled", func() bool { return r.itemState(dec.ItemID) == domain.RemoteDone })
@@ -83,7 +84,7 @@ func TestApprovalDecisionReachesPlanner(t *testing.T) {
 
 	// A decision for an id this Hadron never issued is acked and ignored.
 	before := r.typed()
-	stray := r.mb.EnqueueApproval(sent.RequestID, "not-issued-here", "approved")
+	stray := r.mb.EnqueueApproval(sent.RequestID, "not-issued-here", "approve")
 	testwait.Until(t, "stray decision ignored", func() bool { return r.itemState(stray.ItemID) == domain.RemoteIgnored })
 	if r.typed() != before {
 		t.Fatalf("an unknown approval typed %q", strings.TrimPrefix(r.typed(), before))

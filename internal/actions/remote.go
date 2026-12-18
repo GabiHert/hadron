@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/GabiHert/hadron/internal/remote"
 )
@@ -171,7 +172,17 @@ func registerRemote(r *Registry) {
 			if err != nil || in.Params == nil {
 				params = []byte("{}")
 			}
-			id, err := rc.RequestApproval(ctx, strings.TrimSpace(in.InReplyTo), strings.TrimSpace(in.Operation), params, strings.TrimSpace(in.Summary))
+			// The server refuses these with 422 invalid_event and drops the batch they travel in.
+			op := strings.TrimSpace(in.Operation)
+			switch {
+			case op == "":
+				return RemoteApprovalOut{}, errors.New("invalid_approval: operation must not be blank")
+			case utf8.RuneCountInString(op) > 200:
+				return RemoteApprovalOut{}, errors.New("invalid_approval: operation must be at most 200 characters")
+			case len(params) > 16<<10:
+				return RemoteApprovalOut{}, errors.New("invalid_approval: params must be at most 16 KiB of JSON")
+			}
+			id, err := rc.RequestApproval(ctx, strings.TrimSpace(in.InReplyTo), op, params, strings.TrimSpace(in.Summary))
 			if err != nil {
 				return RemoteApprovalOut{}, err
 			}

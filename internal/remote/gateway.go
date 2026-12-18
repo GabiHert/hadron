@@ -157,9 +157,10 @@ func (g *Gateway) approval(ctx context.Context, item domain.RemoteInboxItem) {
 		g.setState(item.ItemID, domain.RemoteIgnored, nil)
 		return
 	}
-	approvalID, decision := parts[0], parts[1]
+	// The server's decision words are approve and reject; the planner reads the past tense.
+	approvalID, decision := parts[0], map[string]string{"approve": "approved", "reject": "rejected"}[parts[1]]
 	msgID, err := g.Store.Remote.ApprovalMessage(approvalID)
-	if err != nil || (decision != "approved" && decision != "rejected") {
+	if err != nil || decision == "" {
 		g.setState(item.ItemID, domain.RemoteIgnored, nil)
 		return
 	}
