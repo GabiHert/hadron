@@ -440,7 +440,7 @@ func TestChatSendReplyRef(t *testing.T) {
 	var msg domain.Message
 	h.do("chat_send", m{"workspace_id": h.ws.ID, "channel": "planner", "text": "build it", "via": "voice", "reply_ref": true}, &msg)
 	h.chat.Wait()
-	want := "[planner · spoken] build it (answer with chat_post in_reply_to=" + msg.ID + " and reply_status progress, question, blocked or done)"
+	want := "[planner · spoken] build it (answer with chat_post in_reply_to=" + msg.ID + " and reply_status progress, question, blocked or done). Before any destructive or irreversible step, call remote_approval_request with in_reply_to=" + msg.ID + " and wait for the decision."
 	got := h.planner.typed()
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("typed = %q\nwant %q", got, want)

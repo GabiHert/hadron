@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Inbox item kinds.
 const (
@@ -64,14 +67,24 @@ type RemoteInboxItem struct {
 
 // RemoteEvent is an update owed back to the mailbox.
 type RemoteEvent struct {
-	EventID         string    `json:"event_id"`
-	RemoteRequestID string    `json:"remote_request_id"`
-	Sequence        int       `json:"sequence"`
-	Kind            string    `json:"kind"`
-	Text            string    `json:"text"`
-	FileIDs         []string  `json:"file_ids"`
-	CreatedAt       time.Time `json:"created_at"`
-	Attempts        int       `json:"attempts"`
-	NextAttemptAt   time.Time `json:"next_attempt_at"`
-	LastError       string    `json:"last_error"`
+	EventID         string   `json:"event_id"`
+	RemoteRequestID string   `json:"remote_request_id"`
+	Sequence        int      `json:"sequence"`
+	Kind            string   `json:"kind"`
+	Text            string   `json:"text"`
+	FileIDs         []string `json:"file_ids"`
+	// Approval is set on an approval_required event.
+	Approval      *RemoteApproval `json:"approval,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
+	Attempts      int             `json:"attempts"`
+	NextAttemptAt time.Time       `json:"next_attempt_at"`
+	LastError     string          `json:"last_error"`
+}
+
+// RemoteApproval is what an approval_required event asks the phone to approve.
+type RemoteApproval struct {
+	ApprovalID       string          `json:"approval_id"`
+	Operation        string          `json:"operation"`
+	Params           json.RawMessage `json:"params"`
+	ExpiresInSeconds int             `json:"expires_in_seconds"`
 }

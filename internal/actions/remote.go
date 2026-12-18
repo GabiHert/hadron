@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -20,6 +21,7 @@ type RemoteControl interface {
 	Unpair(ctx context.Context) (remote.Status, error)
 	SetEnabled(on bool) (remote.Status, error)
 	SendFile(ctx context.Context, inReplyTo, path string) (remote.FileInfo, error)
+	RequestApproval(ctx context.Context, inReplyTo, operation string, params json.RawMessage, summary string) (string, error)
 }
 
 // RemoteStatusOut is the status of remote access plus the name of the workspace that takes requests.
@@ -43,6 +45,20 @@ type RemoteEnableIn struct {
 type RemoteFileSendIn struct {
 	InReplyTo string `json:"in_reply_to" jsonschema:"the id of the user's message the remote request arrived as"`
 	Path      string `json:"path" jsonschema:"absolute path of a file in the request's attachments folder or the workspace folder, at most 25 MB"`
+}
+
+// RemoteApprovalIn is the input of remote_approval_request.
+type RemoteApprovalIn struct {
+	InReplyTo string         `json:"in_reply_to" jsonschema:"the id of the user's message the remote request arrived as"`
+	Operation string         `json:"operation" jsonschema:"a short name for the step to approve, such as deploy or git push"`
+	Params    map[string]any `json:"params,omitempty" jsonschema:"what the step will use, shown to the user on the phone"`
+	Summary   string         `json:"summary" jsonschema:"one sentence the phone shows: what will happen if the user approves"`
+}
+
+// RemoteApprovalOut is the result of remote_approval_request.
+type RemoteApprovalOut struct {
+	ApprovalID string `json:"approval_id"`
+	Status     string `json:"status"`
 }
 
 // remoteControl returns the worker, or the error that says remote access does not exist here.
@@ -139,5 +155,26 @@ func registerRemote(r *Registry) {
 				return remote.FileInfo{}, err
 			}
 			return rc.SendFile(ctx, strings.TrimSpace(in.InReplyTo), in.Path)
+		})
+
+	Register(r, Spec{Name: "remote_approval_request", Description: "Ask the user's phone to approve a sensitive step of a remote request before you run it. in_reply_to is the id of the user's message the request arrived as; give the operation, its params and a one-sentence summary. It returns at once with an approval_id: stop there. The decision arrives later as a line that starts with Remote approval and the approval_id.",
+		Mutates: true, Entities: []string{EntityRemote}, NoTx: true},
+		func(ctx context.Context, c *Call, in RemoteApprovalIn) (RemoteApprovalOut, error) {
+			if c.Actor.Kind != KindPlanner && c.Actor.Kind != KindYou {
+				return RemoteApprovalOut{}, errors.New("remote_approval_request is for the planner and the user, and " + c.Actor.String() + " is neither")
+			}
+			rc, err := remoteControl(c)
+			if err != nil {
+				return RemoteApprovalOut{}, err
+			}
+			params, err := json.Marshal(in.Params)
+			if err != nil || in.Params == nil {
+				params = []byte("{}")
+			}
+			id, err := rc.RequestApproval(ctx, strings.TrimSpace(in.InReplyTo), strings.TrimSpace(in.Operation), params, strings.TrimSpace(in.Summary))
+			if err != nil {
+				return RemoteApprovalOut{}, err
+			}
+			return RemoteApprovalOut{ApprovalID: id, Status: "awaiting_approval"}, nil
 		})
 }

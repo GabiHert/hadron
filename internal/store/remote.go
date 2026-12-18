@@ -157,8 +157,12 @@ func (r *Remote) EnqueueEvent(itemID string, ev *domain.RemoteEvent) error {
 	if ev.FileIDs == nil {
 		ev.FileIDs = []string{}
 	}
-	_, err := r.s.q.Exec(`INSERT INTO remote_outbox (event_id, remote_request_id, sequence, kind, text, file_ids, created_at, attempts, next_attempt_at, last_error) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		ev.EventID, ev.RemoteRequestID, ev.Sequence, ev.Kind, ev.Text, toJSON(ev.FileIDs), ts(ev.CreatedAt), ev.Attempts, ts(ev.NextAttemptAt), ev.LastError)
+	approval := ""
+	if ev.Approval != nil {
+		approval = toJSON(ev.Approval)
+	}
+	_, err := r.s.q.Exec(`INSERT INTO remote_outbox (event_id, remote_request_id, sequence, kind, text, file_ids, created_at, attempts, next_attempt_at, last_error, approval) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		ev.EventID, ev.RemoteRequestID, ev.Sequence, ev.Kind, ev.Text, toJSON(ev.FileIDs), ts(ev.CreatedAt), ev.Attempts, ts(ev.NextAttemptAt), ev.LastError, approval)
 	return mapErr(err)
 }
 
@@ -167,7 +171,7 @@ func (r *Remote) DueEvents(now time.Time, limit int) ([]domain.RemoteEvent, erro
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := r.s.q.Query(`SELECT event_id, remote_request_id, sequence, kind, text, file_ids, created_at, attempts, next_attempt_at, last_error FROM remote_outbox WHERE next_attempt_at <= ? ORDER BY remote_request_id, sequence LIMIT ?`, ts(now), limit)
+	rows, err := r.s.q.Query(`SELECT event_id, remote_request_id, sequence, kind, text, file_ids, created_at, attempts, next_attempt_at, last_error, approval FROM remote_outbox WHERE next_attempt_at <= ? ORDER BY remote_request_id, sequence LIMIT ?`, ts(now), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -175,9 +179,13 @@ func (r *Remote) DueEvents(now time.Time, limit int) ([]domain.RemoteEvent, erro
 	out := []domain.RemoteEvent{}
 	for rows.Next() {
 		var e domain.RemoteEvent
-		var files, cr, na string
-		if err := rows.Scan(&e.EventID, &e.RemoteRequestID, &e.Sequence, &e.Kind, &e.Text, &files, &cr, &e.Attempts, &na, &e.LastError); err != nil {
+		var files, cr, na, approval string
+		if err := rows.Scan(&e.EventID, &e.RemoteRequestID, &e.Sequence, &e.Kind, &e.Text, &files, &cr, &e.Attempts, &na, &e.LastError, &approval); err != nil {
 			return nil, err
+		}
+		if approval != "" {
+			e.Approval = &domain.RemoteApproval{}
+			fromJSON(approval, e.Approval)
 		}
 		e.FileIDs = []string{}
 		fromJSON(files, &e.FileIDs)
@@ -201,4 +209,19 @@ func (r *Remote) DeleteEvents(ids ...string) error {
 		}
 	}
 	return nil
+}
+
+// AddApproval records an approval this Hadron asked the phone for. Call it inside Tx.
+func (r *Remote) AddApproval(approvalID, itemID, localMessageID string) error {
+	_, err := r.s.q.Exec(`INSERT INTO remote_approvals (approval_id, item_id, local_message_id, created_at) VALUES (?,?,?,?)`,
+		approvalID, itemID, localMessageID, ts(time.Now().UTC()))
+	return mapErr(err)
+}
+
+// ApprovalMessage returns the local message id of the request an approval was asked for, or
+// ErrNotFound when this Hadron never asked for it.
+func (r *Remote) ApprovalMessage(approvalID string) (string, error) {
+	var id string
+	err := r.s.q.QueryRow(`SELECT local_message_id FROM remote_approvals WHERE approval_id = ?`, approvalID).Scan(&id)
+	return id, mapErr(err)
 }

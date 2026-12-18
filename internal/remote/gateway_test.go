@@ -31,7 +31,7 @@ type gwRig struct {
 	ctx context.Context
 }
 
-const replySuffix = " (answer with chat_post in_reply_to=%s and reply_status progress, question, blocked or done)"
+const replySuffix = " (answer with chat_post in_reply_to=%s and reply_status progress, question, blocked or done). Before any destructive or irreversible step, call remote_approval_request with in_reply_to=%s and wait for the decision."
 
 // newGWRig wires a real session service whose PATH holds only a fake claude, a registry, a gateway
 // and a paired worker that polls a fake mailbox.
@@ -158,7 +158,7 @@ func TestT05StartsPlannerAndCorrelatesReply(t *testing.T) {
 	if ev := r.mb.Events(sent.RequestID)[0]; ev.Text != "Delivered to the planner." {
 		t.Fatalf("progress text = %q", ev.Text)
 	}
-	want := "[planner · spoken] what needs me right now?" + strings.Replace(replySuffix, "%s", id, 1)
+	want := "[planner · spoken] what needs me right now?" + strings.ReplaceAll(replySuffix, "%s", id)
 	testwait.Until(t, "the line in the planner", func() bool { return strings.Contains(r.typed(), want) })
 
 	if err := r.planner("chat_post", map[string]any{"channel": "planner", "text": "Two cards need you.", "in_reply_to": id}); err != nil {

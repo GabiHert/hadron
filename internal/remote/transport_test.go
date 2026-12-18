@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -191,6 +192,13 @@ func TestTransport(t *testing.T) {
 		}
 		if ev := mb.Events(sent.RequestID); len(ev) != 1 || ev[0].Text != "working" || ev[0].Sequence != 1 {
 			t.Fatalf("server events = %+v", ev)
+		}
+		appr := &EventApproval{ApprovalID: "ap-1", Operation: "deploy", Params: json.RawMessage(`{"env":"prod"}`), ExpiresInSeconds: 300}
+		if _, err := tr.PostEvents(ctx, sent.RequestID, []Event{{EventID: "e2", Kind: "approval_required", Text: "Deploy?", Sequence: 2, CreatedAt: time.Now(), Approval: appr}}); err != nil {
+			t.Fatal(err)
+		}
+		if ev := mb.Events(sent.RequestID); len(ev) != 2 || ev[1].Approval == nil || ev[1].Approval.ApprovalID != "ap-1" || ev[1].Approval.Operation != "deploy" || string(ev[1].Approval.Params) != `{"env":"prod"}` || ev[1].Approval.ExpiresInSeconds != 300 {
+			t.Fatalf("approval event on the server = %+v", ev)
 		}
 		if mb.LastHeaders().Get("Authorization") == "" {
 			t.Fatal("no bearer token sent")

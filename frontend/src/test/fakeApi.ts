@@ -900,6 +900,7 @@ const fns = {
     return { ...state.remote };
   }),
   remote_file_send: vi.fn(async () => ({ file_id: "file-1", name: "out.txt", size: 3, sha256: "abc" })),
+  remote_approval_request: vi.fn(async () => ({ approval_id: "approval-1", status: "awaiting_approval" })),
   client_log: vi.fn(async () => ({})),
   chooseFolder: vi.fn(async (_start: string) => ""),
   onChanged: vi.fn(() => () => {}),

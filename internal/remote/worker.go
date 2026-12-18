@@ -558,6 +558,9 @@ func (w *Worker) sendDue(ctx context.Context) {
 			out := make([]Event, len(evs))
 			for i, e := range evs {
 				out[i] = Event{EventID: e.EventID, Kind: e.Kind, Text: e.Text, Sequence: e.Sequence, CreatedAt: e.CreatedAt, FileIDs: e.FileIDs}
+				if a := e.Approval; a != nil {
+					out[i].Approval = &EventApproval{ApprovalID: a.ApprovalID, Operation: a.Operation, Params: a.Params, ExpiresInSeconds: a.ExpiresInSeconds}
+				}
 			}
 			accepted, err := w.tr.PostEvents(ctx, req, out)
 			if ctx.Err() != nil {

@@ -132,7 +132,7 @@ func registerChat(r *Registry) {
 			msg := domain.Message{Author: "you", Kind: "text", Text: text}
 			if in.ReplyRef {
 				msg.ID = uuid.NewString()
-				line += " (answer with chat_post in_reply_to=" + msg.ID + " and reply_status progress, question, blocked or done)"
+				line += " (answer with chat_post in_reply_to=" + msg.ID + " and reply_status progress, question, blocked or done). Before any destructive or irreversible step, call remote_approval_request with in_reply_to=" + msg.ID + " and wait for the decision."
 			}
 			return postAndRoute(c, ch, msg, line)
 		})

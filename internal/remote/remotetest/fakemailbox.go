@@ -44,12 +44,21 @@ type Item struct {
 
 // Event is what the device sent back about a request.
 type Event struct {
-	EventID   string   `json:"event_id"`
-	Kind      string   `json:"kind"`
-	Text      string   `json:"text"`
-	Sequence  int      `json:"sequence"`
-	CreatedAt string   `json:"created_at"`
-	FileIDs   []string `json:"file_ids"`
+	EventID   string         `json:"event_id"`
+	Kind      string         `json:"kind"`
+	Text      string         `json:"text"`
+	Sequence  int            `json:"sequence"`
+	CreatedAt string         `json:"created_at"`
+	FileIDs   []string       `json:"file_ids"`
+	Approval  *EventApproval `json:"approval,omitempty"`
+}
+
+// EventApproval is the approval an approval_required event carries.
+type EventApproval struct {
+	ApprovalID       string          `json:"approval_id"`
+	Operation        string          `json:"operation"`
+	Params           json.RawMessage `json:"params"`
+	ExpiresInSeconds int             `json:"expires_in_seconds"`
 }
 
 // Manifest is what the device published about itself.
@@ -183,6 +192,19 @@ func (m *FakeMailbox) EnqueueCancel(requestID string) Item {
 	defer m.mu.Unlock()
 	m.seq++
 	it := &fmItem{Item: Item{ItemID: fmt.Sprintf("item-%d", m.seq), Kind: "cancel", RequestID: requestID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}}
+	m.items = append(m.items, it)
+	m.wakeLocked()
+	return it.Item
+}
+
+// EnqueueApproval adds the user's decision on an approval to the inbox. The server computes the
+// params hash; the fake uses a fixed one.
+func (m *FakeMailbox) EnqueueApproval(requestID, approvalID, decision string) Item {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.seq++
+	it := &fmItem{Item: Item{ItemID: fmt.Sprintf("item-%d", m.seq), Kind: "approval", RequestID: requestID, ApprovalID: approvalID,
+		Decision: decision, ParamsHash: "hash-" + approvalID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}}
 	m.items = append(m.items, it)
 	m.wakeLocked()
 	return it.Item

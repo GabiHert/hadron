@@ -81,6 +81,8 @@ func (g *Gateway) Process(ctx context.Context, item domain.RemoteInboxItem) {
 		g.request(ctx, item)
 	case domain.RemoteKindCancel:
 		g.cancel(ctx, item)
+	case domain.RemoteKindApproval:
+		g.approval(ctx, item)
 	default:
 		g.setState(item.ItemID, domain.RemoteIgnored, nil)
 	}
@@ -145,6 +147,37 @@ func (g *Gateway) request(ctx context.Context, item domain.RemoteInboxItem) {
 		g.setState(item.ItemID, domain.RemoteBlocked, func(it *domain.RemoteInboxItem) { it.LastError = m.Reason }, domain.RemoteDelivered)
 		g.emit(item.ItemID, "blocked", "The message did not reach the planner: "+m.Reason)
 	}
+}
+
+// approval hands the phone's decision to the planner as one line that names the approval and
+// carries the reply instruction for the request it was asked for.
+func (g *Gateway) approval(ctx context.Context, item domain.RemoteInboxItem) {
+	parts := strings.Split(item.Text, "\n")
+	if len(parts) < 2 {
+		g.setState(item.ItemID, domain.RemoteIgnored, nil)
+		return
+	}
+	approvalID, decision := parts[0], parts[1]
+	msgID, err := g.Store.Remote.ApprovalMessage(approvalID)
+	if err != nil || (decision != "approved" && decision != "rejected") {
+		g.setState(item.ItemID, domain.RemoteIgnored, nil)
+		return
+	}
+	row, err := g.Store.Remote.InboxByMessage(msgID)
+	if err != nil {
+		g.setState(item.ItemID, domain.RemoteIgnored, nil)
+		return
+	}
+	if err := g.Planner.Ensure(ctx, row.LocalWorkspaceID); err != nil {
+		g.setState(item.ItemID, domain.RemoteFailed, func(it *domain.RemoteInboxItem) { it.LastError = err.Error() })
+		return
+	}
+	line := fmt.Sprintf("Remote approval %s: %s (answer with chat_post in_reply_to=%s and reply_status progress, question, blocked or done)", approvalID, decision, msgID)
+	if _, err := g.send(ctx, row.LocalWorkspaceID, line, false); err != nil {
+		g.setState(item.ItemID, domain.RemoteFailed, func(it *domain.RemoteInboxItem) { it.LastError = err.Error() })
+		return
+	}
+	g.setState(item.ItemID, domain.RemoteDone, nil)
 }
 
 func (g *Gateway) send(ctx context.Context, ws, text string, replyRef bool) (sentMessage, error) {

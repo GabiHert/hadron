@@ -112,6 +112,16 @@ type Event struct {
 	Sequence  int       `json:"sequence"`
 	CreatedAt time.Time `json:"created_at"`
 	FileIDs   []string  `json:"file_ids"`
+	// Approval is set on an approval_required event.
+	Approval *EventApproval `json:"approval,omitempty"`
+}
+
+// EventApproval is what an approval_required event asks the phone to approve.
+type EventApproval struct {
+	ApprovalID       string          `json:"approval_id"`
+	Operation        string          `json:"operation"`
+	Params           json.RawMessage `json:"params"`
+	ExpiresInSeconds int             `json:"expires_in_seconds"`
 }
 
 // FileInfo describes an uploaded file.

@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -11,9 +12,10 @@ import (
 
 // fakeRemote records what the remote_* actions ask of the worker.
 type fakeRemote struct {
-	status  remote.Status
-	calls   []string
-	sendErr error
+	status     remote.Status
+	calls      []string
+	sendErr    error
+	approveErr error
 }
 
 func (f *fakeRemote) Status() remote.Status { return f.status }
@@ -37,6 +39,14 @@ func (f *fakeRemote) SendFile(ctx context.Context, inReplyTo, path string) (remo
 		return remote.FileInfo{}, f.sendErr
 	}
 	return remote.FileInfo{FileID: "file-1", Name: "out.txt", Size: 3, SHA256: "abc"}, nil
+}
+
+func (f *fakeRemote) RequestApproval(ctx context.Context, inReplyTo, operation string, params json.RawMessage, summary string) (string, error) {
+	f.calls = append(f.calls, "approve "+inReplyTo+" "+operation+" "+string(params)+" "+summary)
+	if f.approveErr != nil {
+		return "", f.approveErr
+	}
+	return "appr-1", nil
 }
 
 func newRemoteHarness(t *testing.T, rc RemoteControl) *harness {
@@ -166,4 +176,40 @@ func TestRemoteFileSendAction(t *testing.T) {
 
 	fr.sendErr = errors.New("/etc/hosts is outside the request's files and the workspace folder")
 	h.fails("remote_file_send", m{"in_reply_to": "msg-1", "path": "/etc/hosts"}, "outside the request's files")
+}
+
+func TestRemoteApprovalRequest(t *testing.T) {
+	fr := &fakeRemote{status: remote.Status{Available: true, State: "online"}}
+	h := newRemoteHarness(t, fr)
+	w := h.workspace("Acme")
+	args := m{"in_reply_to": "msg-1", "operation": "git push", "params": m{"remote": "origin", "branch": "main"}, "summary": "Push main to origin?"}
+
+	var out struct {
+		ApprovalID string `json:"approval_id"`
+		Status     string `json:"status"`
+	}
+	if err := h.as(Actor{Kind: KindPlanner, WorkspaceID: w.ID}, "remote_approval_request", args, &out); err != nil || out.ApprovalID != "appr-1" || out.Status != "awaiting_approval" {
+		t.Fatalf("planner: out=%+v err=%v", out, err)
+	}
+	if len(fr.calls) != 1 || fr.calls[0] != `approve msg-1 git push {"branch":"main","remote":"origin"} Push main to origin?` {
+		t.Fatalf("worker calls = %q", fr.calls)
+	}
+	if err := h.as(You, "remote_approval_request", args, nil); err != nil {
+		t.Fatalf("you: %v", err)
+	}
+	for _, a := range []Actor{
+		{Kind: KindSession, Name: "c1", WorkspaceID: w.ID, CardID: "c1"},
+		{Kind: KindExternal},
+	} {
+		err := h.as(a, "remote_approval_request", args, nil)
+		if err == nil || !strings.Contains(err.Error(), "remote_approval_request") {
+			t.Errorf("%s: err = %v, want a refusal naming remote_approval_request", a, err)
+		}
+	}
+	if len(fr.calls) != 2 {
+		t.Fatalf("refused callers reached the worker: %v", fr.calls)
+	}
+
+	fr.approveErr = errors.New("not_a_remote_request")
+	h.fails("remote_approval_request", args, "not_a_remote_request")
 }

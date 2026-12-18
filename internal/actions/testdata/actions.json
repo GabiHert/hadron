@@ -2766,6 +2766,32 @@
     ]
   },
   {
+    "name": "remote_approval_request",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "in_reply_to",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "operation",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "params",
+        "required": false,
+        "type": "object"
+      },
+      {
+        "name": "summary",
+        "required": true,
+        "type": "string"
+      }
+    ]
+  },
+  {
     "name": "remote_enable",
     "mutates": true,
     "fields": [
