@@ -120,6 +120,7 @@ type fmItem struct {
 	Item
 	leaseUntil time.Time
 	acked      bool
+	ackedLease string
 }
 
 // New starts a mailbox.
@@ -447,7 +448,7 @@ func (m *FakeMailbox) authorize(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if expired {
-		apiErr(w, http.StatusUnauthorized, "token_expired", false)
+		apiErr(w, http.StatusUnauthorized, "token_expired", true)
 		return false
 	}
 	return true
@@ -461,7 +462,7 @@ func (m *FakeMailbox) pair(w http.ResponseWriter, r *http.Request) {
 	m.pairBodies = append(m.pairBodies, in)
 	name, ok := m.codes[in["code"]]
 	if !ok {
-		apiErr(w, http.StatusBadRequest, "pairing_invalid", false)
+		apiErr(w, http.StatusUnauthorized, "pairing_invalid", false)
 		return
 	}
 	delete(m.codes, in["code"])
@@ -613,7 +614,7 @@ func (m *FakeMailbox) putManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if n := len(m.manifests); n > 0 && in.Version <= m.manifests[n-1].Version {
+	if n := len(m.manifests); n > 0 && in.Version < m.manifests[n-1].Version {
 		apiErr(w, http.StatusConflict, "stale_manifest", false)
 		return
 	}
