@@ -516,6 +516,9 @@ export interface Message {
   widget_title: string;
   widget_html: string;
   delivered: boolean;
+  /** the user message a planner reply answers, and how far along it is */
+  in_reply_to?: string;
+  reply_status?: string;
   /** why the planner did not receive it, such as planner_not_running */
   reason: string;
   /** set on a question's report and on its answer */
@@ -531,10 +534,16 @@ export interface ChannelSummary {
 }
 export const chat_list = (a: { workspace_id?: string } = {}) => call<ChannelSummary[]>("chat_list", a);
 export const chat_read = (a: { workspace_id?: string; channel: string; since?: string; limit?: number }) => call<Message[]>("chat_read", a);
-export const chat_send = (a: { workspace_id?: string; channel: string; text: string; via?: "voice" }) => call<Message>("chat_send", a);
+export const chat_send = (a: { workspace_id?: string; channel: string; text: string; via?: "voice"; reply_ref?: boolean }) => call<Message>("chat_send", a);
 /** Types a /command into the channel's session terminal (a card's, or the planner's) and stores it; never relayed to the planner. */
 export const chat_command = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_command", a);
-export const chat_post = (a: { workspace_id?: string; channel: string; text: string }) => call<Message>("chat_post", a);
+export const chat_post = (a: {
+  workspace_id?: string;
+  channel: string;
+  text: string;
+  in_reply_to?: string;
+  reply_status?: "progress" | "question" | "blocked" | "done";
+}) => call<Message>("chat_post", a);
 
 // ---- the composer's / and @ menus ----
 /** Whose folder and commands the composer completes against: a card, or the planner. */
@@ -1823,3 +1832,27 @@ export const theme_delete = (a: { id: string }) => call<import("./theme").ThemeC
 
 export type SoundKind = "needs_you" | "back_to_work";
 export const sound_preview = (a: { sound: SoundKind; volume?: number }) => call<{ played: SoundKind; volume: number }>("sound_preview", a);
+
+// ---- remote access ----
+
+export interface RemoteStatus {
+  available: boolean;
+  paired: boolean;
+  enabled: boolean;
+  state: "unavailable" | "unpaired" | "off" | "connecting" | "online" | "offline";
+  since: string;
+  remote_workspace_name: string;
+  local_workspace_id: string;
+  local_workspace_name: string;
+  device_id: string;
+  last_error: string;
+  pending: number;
+}
+export const remote_status = () => call<RemoteStatus>("remote_status", {});
+export const remote_pair = (a: { code: string; workspace_id: string }) => call<RemoteStatus>("remote_pair", a);
+export const remote_unpair = () => call<RemoteStatus>("remote_unpair", {});
+export const remote_enable = (a: { enabled: boolean }) => call<RemoteStatus>("remote_enable", a);
+export const remote_file_send = (a: { in_reply_to: string; path: string }) =>
+  call<{ file_id: string; name: string; size: number; sha256: string }>("remote_file_send", a);
+export const remote_approval_request = (a: { in_reply_to: string; operation: string; params?: Record<string, unknown>; summary: string }) =>
+  call<{ approval_id: string; status: string }>("remote_approval_request", a);

@@ -11,8 +11,8 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"runtime/debug"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"sync"
@@ -28,6 +28,7 @@ import (
 	"github.com/GabiHert/hadron/internal/mcpserver"
 	"github.com/GabiHert/hadron/internal/pty"
 	"github.com/GabiHert/hadron/internal/quitguard"
+	"github.com/GabiHert/hadron/internal/remote"
 	"github.com/GabiHert/hadron/internal/run"
 	"github.com/GabiHert/hadron/internal/script"
 	"github.com/GabiHert/hadron/internal/sessions"
@@ -82,6 +83,12 @@ type App struct {
 	guard *quitguard.Guard
 	// usage measures memory per session and card.
 	usage *usage.Sampler
+	// remote takes requests from the phone app; remoteGW turns them into planner lines. remoteDone
+	// closes when the worker has stopped.
+	remote        *remote.Worker
+	remoteGW      *remote.Gateway
+	remotePlanner *remote.SessionsPlanner
+	remoteDone    chan struct{}
 
 	mu  sync.Mutex
 	ctx context.Context
@@ -222,7 +229,8 @@ func New(st *store.Store) *App {
 		return usage.Input{Self: os.Getpid(), Owners: a.sess.UsageOwners(), Lookup: a.sess.UsageLookup}
 	})
 	a.sess.SetFootprint(a.usage.Footprint)
-	a.reg = actions.NewRegistry(actions.Deps{Usage: a.usage, VoiceTalk: a.talk, VoiceDevices: a.listDevices, VoiceKokoro: a.kokoro, Voice: a.voice, VoiceDone: a.voiceDone, VoiceModels: a.dict.models, STTWorkerPID: a.dict.worker.PID, Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
+	a.newRemote()
+	a.reg = actions.NewRegistry(actions.Deps{Remote: a.remote, PlannerReplied: a.remoteGW.OnPlannerReply, Usage: a.usage, VoiceTalk: a.talk, VoiceDevices: a.listDevices, VoiceKokoro: a.kokoro, Voice: a.voice, VoiceDone: a.voiceDone, VoiceModels: a.dict.models, STTWorkerPID: a.dict.worker.PID, Quit: a.guard.QuitNow, Display: accessibility.Read, Feedback: fb, Notifications: a.notes, PlaySound: player.Play, Store: st, Emit: a.emit, Version: run.Version, Update: a.upd, Home: run.Home(), Sessions: a.sess, MCP: a.mcpInfo, Chat: a.chat, Fields: a.fields, Integrations: a.integ, Log: a.log, Changelog: changelog.Embedded()})
 	a.integ.FieldChanged = a.reg.FieldChanged
 	a.integ.Events = a.reg.RunEvents
 	if err := a.integ.Sync(); err != nil {
@@ -324,6 +332,7 @@ func (a *App) startup(ctx context.Context) {
 	go a.usage.Run(watchCtx, usage.Interval)
 	go a.menuWatcher(watchCtx)
 	go a.voice.Run(watchCtx)
+	a.startRemote(watchCtx)
 	// A download cut short last time (a quit, a lost network) resumes now when voice is on.
 	if vs := actions.VoiceSettings(a.st); vs.Enabled && vs.KokoroURL == "" {
 		a.kokoro.Prepare()
@@ -479,6 +488,7 @@ func (a *App) shutdown() {
 		a.cancel()
 	}
 	a.mu.Unlock()
+	a.stopRemote()
 	a.talk.Stop("")
 	a.devices.Close()
 	a.voice.Close()

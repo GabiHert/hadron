@@ -518,6 +518,16 @@
         "name": "text",
         "required": true,
         "type": "string"
+      },
+      {
+        "name": "in_reply_to",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "name": "reply_status",
+        "required": false,
+        "type": "string"
       }
     ]
   },
@@ -570,6 +580,11 @@
         "name": "via",
         "required": false,
         "type": "string"
+      },
+      {
+        "name": "reply_ref",
+        "required": false,
+        "type": "boolean"
       }
     ]
   },
@@ -2751,6 +2766,75 @@
     ]
   },
   {
+    "name": "remote_approval_request",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "in_reply_to",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "operation",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "params",
+        "required": false,
+        "type": "object"
+      },
+      {
+        "name": "summary",
+        "required": true,
+        "type": "string"
+      }
+    ]
+  },
+  {
+    "name": "remote_enable",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "enabled",
+        "required": true,
+        "type": "boolean"
+      }
+    ]
+  },
+  {
+    "name": "remote_file_send",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "in_reply_to",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "path",
+        "required": true,
+        "type": "string"
+      }
+    ]
+  },
+  {
+    "name": "remote_pair",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "code",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "workspace_id",
+        "required": true,
+        "type": "string"
+      }
+    ]
+  },
+  {
     "name": "remote_session_list",
     "mutates": false,
     "fields": [
@@ -2844,6 +2928,16 @@
         "type": "string"
       }
     ]
+  },
+  {
+    "name": "remote_status",
+    "mutates": false,
+    "fields": null
+  },
+  {
+    "name": "remote_unpair",
+    "mutates": true,
+    "fields": null
   },
   {
     "name": "routine_create",

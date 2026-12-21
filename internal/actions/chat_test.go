@@ -402,3 +402,88 @@ func mustScrollback(t sessions.Target) []byte { b, _ := t.Live.Scrollback(); ret
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func testCtx() context.Context { return context.Background() }
+
+// ---- explicit reply correlation ----
+
+func TestChatPostInReplyTo(t *testing.T) {
+	h := newChatHarness(t)
+	var user, reply, plain domain.Message
+	h.do("chat_send", m{"workspace_id": h.ws.ID, "channel": "planner", "text": "status?"}, &user)
+
+	// Without the new fields a post behaves as before.
+	h.do("chat_post", m{"channel": "planner", "text": "hello"}, &plain)
+	if plain.InReplyTo != "" || plain.ReplyStatus != "" {
+		t.Fatalf("plain post carries %q %q", plain.InReplyTo, plain.ReplyStatus)
+	}
+
+	h.do("chat_post", m{"channel": "planner", "text": "all good", "in_reply_to": user.ID}, &reply)
+	if reply.InReplyTo != user.ID || reply.ReplyStatus != "done" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	got, err := h.reg.Deps().Store.Messages.Get(reply.ID)
+	if err != nil || got.InReplyTo != user.ID || got.ReplyStatus != "done" {
+		t.Fatalf("stored = %+v err=%v", got, err)
+	}
+	h.do("chat_post", m{"channel": "planner", "text": "working", "in_reply_to": user.ID, "reply_status": "progress"}, &reply)
+	if reply.ReplyStatus != "progress" {
+		t.Errorf("status = %q", reply.ReplyStatus)
+	}
+
+	h.fails("chat_post", m{"channel": "planner", "text": "x", "reply_status": "done"}, "reply_status needs in_reply_to")
+	h.fails("chat_post", m{"channel": "planner", "text": "x", "in_reply_to": user.ID, "reply_status": "maybe"}, `reply_status "maybe" must be one of progress, question, blocked, done`)
+	h.fails("chat_post", m{"channel": "planner", "text": "x", "in_reply_to": plain.ID}, "is not a message of the user in this workspace")
+	h.fails("chat_post", m{"channel": "planner", "text": "x", "in_reply_to": "nope"}, "is not a message of the user in this workspace")
+}
+
+func TestChatSendReplyRef(t *testing.T) {
+	h := newChatHarness(t)
+	var msg domain.Message
+	h.do("chat_send", m{"workspace_id": h.ws.ID, "channel": "planner", "text": "build it", "via": "voice", "reply_ref": true}, &msg)
+	h.chat.Wait()
+	want := "[planner · spoken] build it (answer with chat_post in_reply_to=" + msg.ID + " and reply_status progress, question, blocked or done). Before any destructive or irreversible step, call remote_approval_request with in_reply_to=" + msg.ID + " and wait for the decision."
+	got := h.planner.typed()
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("typed = %q\nwant %q", got, want)
+	}
+	if msg.Text != "build it" {
+		t.Errorf("stored text = %q", msg.Text)
+	}
+	h.do("chat_send", m{"workspace_id": h.ws.ID, "channel": "planner", "text": "plain"}, &msg)
+	h.chat.Wait()
+	if got := h.planner.typed(); got[1] != "[planner] plain" {
+		t.Errorf("without reply_ref: %q", got[1])
+	}
+}
+
+func TestPlannerRepliedHook(t *testing.T) {
+	deps, rec := testDeps(t)
+	fp := &fakePlanner{running: true}
+	deps.Chat = chat.New(fp, deps.Store)
+	var mu sync.Mutex
+	var seen []domain.Message
+	deps.PlannerReplied = func(m domain.Message) { mu.Lock(); seen = append(seen, m); mu.Unlock() }
+	r := NewRegistry(deps)
+	RegisterAll(r)
+	h := &harness{t: t, reg: r, rec: rec}
+	ws := h.workspace("Acme")
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(seen) }
+	var user, reply domain.Message
+	h.do("chat_send", m{"workspace_id": ws.ID, "channel": "planner", "text": "hi"}, &user)
+
+	h.do("chat_post", m{"workspace_id": ws.ID, "channel": "planner", "text": "no ref"}, nil)
+	if count() != 0 {
+		t.Fatal("hook fired without in_reply_to")
+	}
+	if err := h.as(Actor{Kind: KindPlanner, WorkspaceID: ws.ID}, "chat_post", m{"channel": "planner", "text": "bad", "in_reply_to": user.ID, "reply_status": "zzz"}, nil); err == nil {
+		t.Fatal("want an error")
+	}
+	if count() != 0 {
+		t.Fatal("hook fired for a failed call")
+	}
+	if err := h.as(Actor{Kind: KindPlanner, WorkspaceID: ws.ID}, "chat_post", m{"channel": "planner", "text": "ok", "in_reply_to": user.ID, "reply_status": "question"}, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if count() != 1 || seen[0].ID != reply.ID || seen[0].ReplyStatus != "question" {
+		t.Fatalf("seen = %+v", seen)
+	}
+}

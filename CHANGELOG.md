@@ -7,6 +7,11 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Added
+- The planner can answer a specific message: chat_post takes in_reply_to and reply_status, and chat_send can ask for them with reply_ref.
+- Remote voice: pair Hadron with Hadron Voice in Settings › Remote and let your planner take requests from your phone, with files both ways.
+- Remote requests: the planner can ask your phone to approve a sensitive step before it runs it.
+
 ## [0.2.53] - 2026-12-06
 
 ### Added
