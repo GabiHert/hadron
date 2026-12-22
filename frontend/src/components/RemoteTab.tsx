@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
-import type { RemoteStatus } from "../api";
+import type { RemoteStatus, RemoteWorkspace } from "../api";
 import type { Board } from "../state/useBoard";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -35,6 +35,75 @@ export function remoteStatusText(r: RemoteStatus): string {
 }
 
 const errorHint = (e: string) => (e === "invalid_token" ? "This Mac must be paired again. Enter a new pairing code." : e);
+
+/**
+ * The checklist of what the phone app may see; checked means shown. A click shows at once and is
+ * saved; while it saves, that box ignores further clicks (aria-disabled, so it keeps focus).
+ */
+function PhoneWorkspaces({ board }: { board: Board }) {
+  const { toast } = board.actions;
+  const [list, setList] = useState<RemoteWorkspace[] | null>(null);
+  const [saving, setSaving] = useState<Record<string, boolean>>({});
+  const inFlight = useRef(new Set<string>());
+  const latest = useRef(0);
+  const load = useCallback(async () => {
+    const n = ++latest.current;
+    try {
+      const next = await api.remote_workspaces();
+      if (n === latest.current) setList(next);
+    } catch (e) {
+      toast(errText(e));
+    }
+  }, [toast]);
+  useEffect(() => {
+    void load();
+    return api.onChanged((e) => {
+      if (e.entities?.some((x) => x === "remote" || x === "workspaces")) void load();
+    });
+  }, [load]);
+
+  const share = async (workspace_id: string, shared: boolean) => {
+    if (inFlight.current.has(workspace_id)) return;
+    inFlight.current.add(workspace_id);
+    setSaving((s) => ({ ...s, [workspace_id]: shared }));
+    try {
+      const saved = await api.remote_workspace_share({ workspace_id, shared });
+      setList((l) => l && l.map((w) => (w.workspace_id === workspace_id ? saved : w)));
+    } catch (e) {
+      toast(errText(e));
+    } finally {
+      inFlight.current.delete(workspace_id);
+      setSaving(({ [workspace_id]: _, ...rest }) => rest);
+    }
+  };
+
+  if (!list) return null;
+  const rows = list.map((w) => ({ ...w, shared: saving[w.workspace_id] ?? w.shared }));
+  const hiddenDefault = rows.find((w) => w.default && !w.shared);
+  return (
+    <>
+      <h5 id="phone-workspaces" style={{ margin: "14px 0 6px" }}>Workspaces on your phone</h5>
+      <p className="hint" style={{ marginBottom: 6 }}>
+        Every workspace is shown on the phone, new ones too, unless you uncheck it here. A hidden workspace's name is not sent.
+      </p>
+      <div role="group" aria-labelledby="phone-workspaces">
+        {rows.map((w) => (
+          <label key={w.workspace_id} className="inline" style={{ flexWrap: "nowrap", marginBottom: 4 }}>
+            <input
+              type="checkbox"
+              checked={w.shared}
+              aria-disabled={w.workspace_id in saving || undefined}
+              onChange={(e) => void share(w.workspace_id, e.target.checked)}
+            />
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{w.default ? `${w.name} (default)` : w.name}</span>
+          </label>
+        ))}
+      </div>
+      {hiddenDefault && <p className="hint">Requests that name no workspace are refused until you show {hiddenDefault.name} again.</p>}
+      {rows.every((w) => !w.shared) && <p className="hint">No workspace is shown on the phone.</p>}
+    </>
+  );
+}
 
 /** Settings → Remote: pair this Hadron with the phone app and switch remote requests on or off. */
 export function RemoteTab({ board }: { board: Board }) {
@@ -128,11 +197,12 @@ export function RemoteTab({ board }: { board: Board }) {
       )}
       {r.state !== "unavailable" && r.paired && (
         <>
-          <p style={{ marginTop: 10 }}>Paired with {r.remote_workspace_name} · requests go to {r.local_workspace_name}</p>
+          <p style={{ marginTop: 10 }}>Paired with {r.remote_workspace_name} · default workspace: {r.local_workspace_name}</p>
           <label className="inline" style={{ marginTop: 6 }}>
             <input type="checkbox" aria-label="Take remote requests" checked={r.enabled} onChange={(e) => void enable(e.target.checked)} />
             <span>Take remote requests</span>
           </label>
+          <PhoneWorkspaces board={board} />
           <div style={{ marginTop: 10 }}>
             <button className="btn" onClick={() => void unpair()}>Unpair</button>
           </div>
