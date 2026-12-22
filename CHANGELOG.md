@@ -7,6 +7,14 @@ for its "What's new" window.
 
 ## [Unreleased]
 
+### Added
+- Remote voice: the phone app can see your workspaces and send each request to the one you choose.
+- Remote voice: hide any workspace from the phone app; its name never leaves your Mac and requests for it are refused.
+
+### Changed
+- Remote requests: every workspace is shared with the phone app until you hide it, not only the one chosen at pairing.
+- Remote requests: a planner that is slow to start no longer holds up requests for other workspaces.
+
 ## [0.2.54] - 2026-12-21
 
 ### Added

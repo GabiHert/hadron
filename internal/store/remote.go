@@ -118,6 +118,12 @@ func (r *Remote) InboxByMessage(localMessageID string) (domain.RemoteInboxItem, 
 	return it, mapErr(err)
 }
 
+// RequestItem returns the request row of a remote request.
+func (r *Remote) RequestItem(remoteRequestID string) (domain.RemoteInboxItem, error) {
+	it, err := scanInbox(r.s.q.QueryRow(`SELECT `+inboxCols+` FROM remote_inbox WHERE remote_request_id = ? AND kind = ? ORDER BY created_at, rowid LIMIT 1`, remoteRequestID, domain.RemoteKindRequest))
+	return it, mapErr(err)
+}
+
 // UpdateInbox writes the mutable columns of an item.
 func (r *Remote) UpdateInbox(it *domain.RemoteInboxItem) error {
 	it.UpdatedAt = time.Now().UTC()

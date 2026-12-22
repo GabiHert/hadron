@@ -210,7 +210,7 @@ func TestTransport(t *testing.T) {
 		res := pairIn(t, tr, mb)
 		_ = creds.Save(Credentials{DeviceID: res.DeviceID, RefreshToken: res.RefreshToken, Server: tr.Server})
 		tr.SetSession(res.AccessToken)
-		if err := tr.PutManifest(ctx, BuildManifest("1.0.0", false, []string{"a_b"}, nil)); err != nil {
+		if err := tr.PutManifest(ctx, BuildManifest("1.0.0", false, []string{"a_b"}, nil, nil)); err != nil {
 			t.Fatal(err)
 		}
 		if err := tr.PutManifest(ctx, Manifest{Version: 1}); err == nil || !IsCode(err, "stale_manifest") {

@@ -541,6 +541,10 @@ func (a *App) emit(event string, data any) {
 		return
 	}
 	a.changes.add(ev)
+	// What the phone may see changed: a workspace, or whether it is shared (a "remote" change).
+	if a.remote != nil && (slices.Contains(ev.Entities, "workspaces") || slices.Contains(ev.Entities, actions.EntityRemote)) {
+		a.remote.RefreshManifest()
+	}
 	if slices.Contains(ev.Entities, "settings") {
 		a.refreshMenu()
 	}

@@ -74,6 +74,15 @@ func (g *Gateway) block(itemID, text string) {
 	}
 }
 
+// refuse ends a request whose workspace is not shared.
+func (g *Gateway) refuse(itemID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.Worker.refuse(itemID, false); err != nil {
+		g.Worker.logErr("remote refuse", err)
+	}
+}
+
 // Process handles one received item.
 func (g *Gateway) Process(ctx context.Context, item domain.RemoteInboxItem) {
 	switch item.Kind {
@@ -95,8 +104,9 @@ func (g *Gateway) request(ctx context.Context, item domain.RemoteInboxItem) {
 		return
 	}
 	ws := item.LocalWorkspaceID
-	if _, err := g.Store.Workspaces.Get(ws); err != nil {
-		g.block(item.ItemID, "The workspace this Hadron was paired with no longer exists.")
+	// First: a refused request downloads nothing and starts nothing.
+	if g.Worker.check(ws) != nil {
+		g.refuse(item.ItemID)
 		return
 	}
 	text := item.Text
@@ -114,6 +124,12 @@ func (g *Gateway) request(ctx context.Context, item domain.RemoteInboxItem) {
 	g.sendMu.Lock()
 	if row, err := g.Store.Remote.InboxItem(item.ItemID); err != nil || row.State != domain.RemoteDelivering {
 		g.sendMu.Unlock() // cancelled while the files downloaded or the planner started
+		return
+	}
+	// Again, just before typing: the download and the start take a while.
+	if g.Worker.check(ws) != nil {
+		g.sendMu.Unlock()
+		g.refuse(item.ItemID)
 		return
 	}
 	msg, err := g.send(ctx, ws, text, true)
@@ -169,8 +185,17 @@ func (g *Gateway) approval(ctx context.Context, item domain.RemoteInboxItem) {
 		g.setState(item.ItemID, domain.RemoteIgnored, nil)
 		return
 	}
+	// A decision must not start a step in a workspace that is no longer shared.
+	if g.Worker.check(row.LocalWorkspaceID) != nil {
+		g.setState(item.ItemID, domain.RemoteIgnored, nil)
+		return
+	}
 	if err := g.Planner.Ensure(ctx, row.LocalWorkspaceID); err != nil {
 		g.setState(item.ItemID, domain.RemoteFailed, func(it *domain.RemoteInboxItem) { it.LastError = err.Error() })
+		return
+	}
+	if g.Worker.check(row.LocalWorkspaceID) != nil {
+		g.setState(item.ItemID, domain.RemoteIgnored, nil)
 		return
 	}
 	line := fmt.Sprintf("Remote approval %s: %s (answer with chat_post in_reply_to=%s and reply_status progress, question, blocked or done)", approvalID, decision, msgID)
@@ -233,6 +258,11 @@ func (g *Gateway) OnPlannerReply(m domain.Message) {
 	if row.State == domain.RemoteCancelled {
 		return // the user cancelled it; a late answer does not bring it back
 	}
+	// Queued first: a reply of a workspace that is not shared is dropped, and leaves the request
+	// to be ended.
+	if sent, _ := g.Worker.emit(row.ItemID, m.ReplyStatus, m.Text, nil); !sent {
+		return
+	}
 	notCancelled := []string{domain.RemoteReceived, domain.RemoteDelivering, domain.RemoteDelivered, domain.RemoteDone, domain.RemoteBlocked, domain.RemoteFailed, domain.RemoteIgnored}
 	switch m.ReplyStatus {
 	case "done":
@@ -240,5 +270,4 @@ func (g *Gateway) OnPlannerReply(m domain.Message) {
 	case "blocked":
 		g.setState(row.ItemID, domain.RemoteBlocked, nil, notCancelled...)
 	}
-	_ = g.Worker.Emit(row.ItemID, m.ReplyStatus, m.Text, nil)
 }

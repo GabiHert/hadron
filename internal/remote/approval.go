@@ -23,6 +23,11 @@ func (w *Worker) RequestApproval(ctx context.Context, inReplyTo, operation strin
 		return "", errors.New(unavailableReason)
 	}
 	row, err := w.cfg.Store.Remote.InboxByMessage(inReplyTo)
+	if err == nil && row.Kind == domain.RemoteKindRequest {
+		if serr := w.stillShared(row); serr != nil {
+			return "", serr
+		}
+	}
 	if err != nil || row.Kind != domain.RemoteKindRequest || row.State != domain.RemoteDelivered {
 		return "", fmt.Errorf("not_a_remote_request: %q is not the message of a remote request that is still open", inReplyTo)
 	}

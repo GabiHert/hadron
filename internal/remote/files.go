@@ -147,6 +147,10 @@ func (w *Worker) SendFile(ctx context.Context, inReplyTo, path string) (FileInfo
 	if err != nil {
 		return FileInfo{}, fmt.Errorf("in_reply_to %q is not a remote request", inReplyTo)
 	}
+	// Before the path is looked at, and again before any byte goes out.
+	if err := w.stillShared(row); err != nil {
+		return FileInfo{}, err
+	}
 	if !filepath.IsAbs(path) {
 		return FileInfo{}, errors.New("path must be absolute")
 	}
@@ -210,6 +214,9 @@ func (w *Worker) SendFile(ctx context.Context, inReplyTo, path string) (FileInfo
 	}
 	if int64(len(data)) > MaxFileBytes {
 		return FileInfo{}, fmt.Errorf("%s is over 25 MB; the limit is 25 MB", path)
+	}
+	if err := w.stillShared(row); err != nil {
+		return FileInfo{}, err
 	}
 	info, err := w.tr.UploadFile(ctx, row.RemoteRequestID, filepath.Base(path), bytes.NewReader(data))
 	if err != nil {

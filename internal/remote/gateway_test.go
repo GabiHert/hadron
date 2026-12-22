@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/GabiHert/hadron/internal/actions"
 	"github.com/GabiHert/hadron/internal/chat"
+	"github.com/GabiHert/hadron/internal/dlog"
 	"github.com/GabiHert/hadron/internal/domain"
 	"github.com/GabiHert/hadron/internal/remote"
 	"github.com/GabiHert/hadron/internal/remote/remotetest"
@@ -20,15 +22,53 @@ import (
 )
 
 type gwRig struct {
-	t   *testing.T
-	st  *store.Store
-	mb  *remotetest.FakeMailbox
-	reg *actions.Registry
-	gw  *remote.Gateway
-	w   *remote.Worker
-	ws  domain.Workspace
-	out string
-	ctx context.Context
+	t    *testing.T
+	st   *store.Store
+	mb   *remotetest.FakeMailbox
+	reg  *actions.Registry
+	gw   *remote.Gateway
+	w    *remote.Worker
+	ws   domain.Workspace
+	out  string
+	home string
+	logs string
+	ctx  context.Context
+	// planner records what the gateway asked of the real planner.
+	planner_ *recordingPlanner
+}
+
+// recordingPlanner runs the real planner and notes every Ensure. before, when set, runs first and
+// may answer in its place.
+type recordingPlanner struct {
+	real   remote.Planner
+	mu     sync.Mutex
+	asked  []string
+	before func(ctx context.Context, workspaceID string) error
+}
+
+func (p *recordingPlanner) Ensure(ctx context.Context, ws string) error {
+	p.mu.Lock()
+	p.asked = append(p.asked, ws)
+	before := p.before
+	p.mu.Unlock()
+	if before != nil {
+		if err := before(ctx, ws); err != nil {
+			return err
+		}
+	}
+	return p.real.Ensure(ctx, ws)
+}
+
+func (p *recordingPlanner) ensured() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.asked...)
+}
+
+func (p *recordingPlanner) set(f func(context.Context, string) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.before = f
 }
 
 const replySuffix = " (answer with chat_post in_reply_to=%s and reply_status progress, question, blocked or done). Before any destructive or irreversible step, call remote_approval_request with in_reply_to=%s and wait for the decision."
@@ -76,7 +116,8 @@ func newGWRig(t *testing.T, silent bool, ready time.Duration) *gwRig {
 	})
 	t.Cleanup(svc.StopAll)
 
-	r := &gwRig{t: t, st: st, mb: mb, ws: ws, out: out, ctx: context.Background()}
+	logs := filepath.Join(home, "logs")
+	r := &gwRig{t: t, st: st, mb: mb, ws: ws, out: out, home: home, logs: logs, ctx: context.Background()}
 	r.gw = &remote.Gateway{Store: st, UndeliveredCheck: 50 * time.Millisecond}
 	r.reg = actions.NewRegistry(actions.Deps{Store: st, Sessions: svc, Chat: chat.New(chat.SessionsPlanner{Sessions: svc}, st), Home: home, Version: "test", PlannerReplied: r.gw.OnPlannerReply})
 	actions.RegisterAll(r.reg)
@@ -84,9 +125,10 @@ func newGWRig(t *testing.T, silent bool, ready time.Duration) *gwRig {
 		return r.reg.Invoke(ctx, actions.You, name, args)
 	}
 	r.gw.Invoke = invoke
-	r.gw.Planner = &remote.SessionsPlanner{Sessions: svc, Store: st, Invoke: invoke, ReadyTimeout: ready}
+	r.planner_ = &recordingPlanner{real: &remote.SessionsPlanner{Sessions: svc, Store: st, Invoke: invoke, ReadyTimeout: ready}}
+	r.gw.Planner = r.planner_
 	r.w = remote.New(remote.Config{Store: st, Home: home, Server: remote.ServerURL(), Creds: remote.NewCredentialStore(home),
-		Version: "1.0.0", DeviceName: "Studio Mac", HeartbeatEvery: time.Hour, Process: r.gw.Process})
+		Version: "1.0.0", DeviceName: "Studio Mac", HeartbeatEvery: time.Hour, Process: r.gw.Process, Log: dlog.New(logs)})
 	r.gw.Worker = r.w
 
 	ctx, stop := context.WithCancel(context.Background())

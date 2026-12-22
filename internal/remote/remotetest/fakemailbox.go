@@ -40,6 +40,8 @@ type Item struct {
 	ParamsHash     string       `json:"params_hash,omitempty"`
 	CreatedAt      string       `json:"created_at"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
+	// TargetWorkspaceID is the local workspace the item is for; an old server never sends it.
+	TargetWorkspaceID string `json:"target_workspace_id,omitempty"`
 }
 
 // Event is what the device sent back about a request.
@@ -123,6 +125,7 @@ type FakeMailbox struct {
 	cancelled   map[string]bool
 	seq         int
 	lastHeaders http.Header
+	pollQueries []string
 }
 
 type fmItem struct {
@@ -176,11 +179,17 @@ func (m *FakeMailbox) AddCode(code, workspaceName string) {
 
 // Enqueue adds a request to the inbox.
 func (m *FakeMailbox) Enqueue(text string, att ...Attachment) Item {
+	return m.EnqueueTo("", text, att...)
+}
+
+// EnqueueTo adds a request aimed at one of the device's workspaces; "" sends no target, as an old
+// server does.
+func (m *FakeMailbox) EnqueueTo(workspaceID, text string, att ...Attachment) Item {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.seq++
 	it := &fmItem{Item: Item{ItemID: fmt.Sprintf("item-%d", m.seq), Kind: "request", RequestID: fmt.Sprintf("req-%d", m.seq),
-		Text: text, ClientMsgID: fmt.Sprintf("cm-%d", m.seq), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Attachments: att}}
+		Text: text, ClientMsgID: fmt.Sprintf("cm-%d", m.seq), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Attachments: att, TargetWorkspaceID: workspaceID}}
 	m.items = append(m.items, it)
 	m.wakeLocked()
 	return it.Item
@@ -306,6 +315,13 @@ func (m *FakeMailbox) Polls() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.polls
+}
+
+// PollQueries returns the query string of every inbox poll.
+func (m *FakeMailbox) PollQueries() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.pollQueries...)
 }
 
 // Acks returns the recorded acknowledgements.
@@ -527,6 +543,7 @@ func (m *FakeMailbox) refreshTok(w http.ResponseWriter, r *http.Request) {
 func (m *FakeMailbox) poll(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	m.polls++
+	m.pollQueries = append(m.pollQueries, r.URL.RawQuery)
 	hold := m.hold
 	m.mu.Unlock()
 	if hold > 0 {

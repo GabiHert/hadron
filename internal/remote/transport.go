@@ -96,6 +96,8 @@ type InboxItem struct {
 	ParamsHash      string                    `json:"params_hash"`
 	CreatedAt       string                    `json:"created_at"`
 	Attachments     []domain.RemoteAttachment `json:"attachments"`
+	// TargetWorkspaceID is the local workspace the item is for; empty means the default.
+	TargetWorkspaceID string `json:"target_workspace_id"`
 }
 
 // AckResult is the answer to an acknowledgement.
@@ -355,6 +357,7 @@ func (t *Transport) call(ctx context.Context, method, path string, in, out any) 
 }
 
 // Poll long-polls the inbox for up to wait seconds. It returns nil, nil when nothing arrived.
+// targets=1 tells the server that this Hadron reads target_workspace_id.
 func (t *Transport) Poll(ctx context.Context, wait int) (*InboxItem, error) {
 	d := t.PollTimeout
 	if d <= 0 {
@@ -363,7 +366,7 @@ func (t *Transport) Poll(ctx context.Context, wait int) (*InboxItem, error) {
 	pctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	resp, err := t.authed(pctx, func(b string) (*http.Response, error) {
-		return t.raw(pctx, http.MethodGet, "/v1/device/inbox?wait="+strconv.Itoa(wait), "", nil, b)
+		return t.raw(pctx, http.MethodGet, "/v1/device/inbox?wait="+strconv.Itoa(wait)+"&targets=1", "", nil, b)
 	})
 	if err != nil {
 		if ctx.Err() != nil {

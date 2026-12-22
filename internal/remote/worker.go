@@ -396,9 +396,14 @@ func (w *Worker) pollOnce(ctx context.Context) error {
 		return err
 	}
 	st := w.state()
+	// A target is kept as it came: a wrong one is refused, never replaced by the default.
+	target := item.TargetWorkspaceID
+	if target == "" {
+		target = st.LocalWorkspaceID
+	}
 	row := &domain.RemoteInboxItem{
 		ItemID: item.ItemID, Kind: item.Kind, RemoteRequestID: item.RequestID, LeaseID: item.LeaseID,
-		LocalWorkspaceID: st.LocalWorkspaceID, Text: item.Text, Attachments: item.Attachments, State: domain.RemoteReceived,
+		LocalWorkspaceID: target, Text: item.Text, Attachments: item.Attachments, State: domain.RemoteReceived,
 	}
 	if row.Kind == domain.RemoteKindApproval {
 		row.Text = item.ApprovalID + "\n" + item.Decision + "\n" + item.ParamsHash
@@ -472,10 +477,16 @@ func (w *Worker) ackPending(ctx context.Context) error {
 	return nil
 }
 
-// processLoop hands received items to Process, one at a time, oldest first. An item Process leaves
-// in state received is not offered again until the next start.
+// processLoop hands received items to Process: one at a time and oldest first inside a workspace,
+// so a planner that is slow to start holds up its own workspace only. An item Process leaves in
+// state received is not offered again until the next start.
 func (w *Worker) processLoop(ctx context.Context) {
 	tried := map[string]bool{}
+	var mu sync.Mutex
+	// waiting has a key for each workspace with a goroutine working through its items.
+	waiting := map[string][]string{}
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -485,38 +496,99 @@ func (w *Worker) processLoop(ctx context.Context) {
 		if w.cfg.Process == nil {
 			continue
 		}
-		for ctx.Err() == nil {
-			items, err := w.cfg.Store.Remote.Inbox(domain.RemoteReceived)
-			if err != nil {
-				w.logErr("remote inbox", err)
-				break
+		items, err := w.cfg.Store.Remote.Inbox(domain.RemoteReceived)
+		if err != nil {
+			w.logErr("remote inbox", err)
+			continue
+		}
+		for _, it := range items {
+			if tried[it.ItemID] {
+				continue
 			}
-			var next *domain.RemoteInboxItem
-			for i := range items {
-				if !tried[items[i].ItemID] {
-					next = &items[i]
-					break
+			tried[it.ItemID] = true
+			lane := w.lane(it)
+			mu.Lock()
+			_, busy := waiting[lane]
+			waiting[lane] = append(waiting[lane], it.ItemID)
+			mu.Unlock()
+			if busy {
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer func() {
+					if r := recover(); r != nil {
+						w.cfg.Log.Panic("remote worker", r)
+					}
+				}()
+				for ctx.Err() == nil {
+					mu.Lock()
+					q := waiting[lane]
+					if len(q) == 0 {
+						delete(waiting, lane)
+						mu.Unlock()
+						return
+					}
+					id := q[0]
+					waiting[lane] = q[1:]
+					mu.Unlock()
+					w.process(ctx, id)
 				}
-			}
-			if next == nil {
-				break
-			}
-			tried[next.ItemID] = true
-			w.cfg.Process(ctx, *next)
-			w.changed()
+			}()
 		}
 	}
 }
 
+// lane is the workspace whose order an item belongs to. A cancel or an approval goes with its
+// request, wherever it says it is for.
+func (w *Worker) lane(it domain.RemoteInboxItem) string {
+	if it.Kind != domain.RemoteKindRequest {
+		if req, err := w.cfg.Store.Remote.RequestItem(it.RemoteRequestID); err == nil {
+			return req.LocalWorkspaceID
+		}
+	}
+	return it.LocalWorkspaceID
+}
+
+// process hands one item over if it still waits for that.
+func (w *Worker) process(ctx context.Context, itemID string) {
+	it, err := w.cfg.Store.Remote.InboxItem(itemID)
+	if err != nil {
+		w.logErr("remote inbox", err)
+		return
+	}
+	if it.State != domain.RemoteReceived {
+		return
+	}
+	w.cfg.Process(ctx, it)
+	w.changed()
+}
+
 // Emit queues an event about an inbox item for the phone. The outbox sender delivers it, retrying
-// until the server accepts it.
+// until the server accepts it. When the item's workspace is not shared, nothing of it is queued: the
+// request is ended instead.
 func (w *Worker) Emit(itemID, kind, text string, fileIDs []string) error {
+	_, err := w.emit(itemID, kind, text, fileIDs)
+	return err
+}
+
+// emit is Emit that also says whether the event itself was queued.
+func (w *Worker) emit(itemID, kind, text string, fileIDs []string) (bool, error) {
+	row, err := w.cfg.Store.Remote.InboxItem(itemID)
+	if err != nil {
+		return false, err
+	}
+	// "cancelled" only says that the work never started.
+	if kind != "cancelled" && w.check(row.LocalWorkspaceID) != nil {
+		return false, w.refuse(itemID, false)
+	}
 	ev := &domain.RemoteEvent{Kind: kind, Text: text, FileIDs: fileIDs}
 	if err := w.cfg.Store.Tx(func(tx *store.Store) error { return tx.Remote.EnqueueEvent(itemID, ev) }); err != nil {
-		return err
+		return false, err
 	}
 	poke(w.emitWake)
-	return nil
+	return true, nil
 }
 
 func (w *Worker) outboxLoop(ctx context.Context) {
@@ -544,6 +616,11 @@ func (w *Worker) sendDue(ctx context.Context) {
 		if len(due) == 0 {
 			return
 		}
+		due, progressed, err := w.holdBack(due)
+		if err != nil {
+			w.logErr("remote outbox", err)
+			return
+		}
 		groups := map[string][]domain.RemoteEvent{}
 		var order []string
 		for _, e := range due {
@@ -552,7 +629,6 @@ func (w *Worker) sendDue(ctx context.Context) {
 			}
 			groups[e.RemoteRequestID] = append(groups[e.RemoteRequestID], e)
 		}
-		progressed := false
 		for _, req := range order {
 			evs := groups[req]
 			out := make([]Event, len(evs))

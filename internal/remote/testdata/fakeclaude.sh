@@ -26,4 +26,4 @@ fi
 if [ -n "$HADRON_TEST_BUSY" ]; then ( while [ -e "$HADRON_TEST_BUSY" ]; do :; done ) & fi
 # The prompt as Claude Code 2.1.33x draws it: a rule, the arrow and a no-break space, a rule, the footer.
 if [ -z "$HADRON_TEST_SILENT" ]; then printf '%s\n\342\235\257\302\240\n%s\n  Opus 5.5 · ~/Documents/acme\n  \342\217\265\342\217\265 bypass permissions on (shift+tab to cycle)\n' "$rule" "$rule"; fi
-while IFS= read -r line; do printf '%s\n' "$line" >> "$out.in"; [ "$line" = "/exit" ] && exit 0; done
+while IFS= read -r line; do printf '%s\n' "$line" >> "$out.in"; printf '%s\n' "$line" >> "$out.in.${PWD##*/}"; [ "$line" = "/exit" ] && exit 0; done
