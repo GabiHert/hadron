@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/GabiHert/hadron/internal/domain"
 	"github.com/GabiHert/hadron/internal/remote"
+	"github.com/GabiHert/hadron/internal/share"
+	"github.com/GabiHert/hadron/internal/store"
 )
 
 // EntityRemote is the changed-event entity of remote access.
@@ -40,6 +44,33 @@ type RemotePairIn struct {
 // RemoteEnableIn is the input of remote_enable.
 type RemoteEnableIn struct {
 	Enabled bool `json:"enabled" jsonschema:"true to take remote requests, false to pause them"`
+}
+
+// RemoteWorkspaceOut is one workspace and whether the phone app may see it.
+type RemoteWorkspaceOut struct {
+	WorkspaceID string `json:"workspace_id"`
+	Name        string `json:"name"`
+	Shared      bool   `json:"shared"`
+	Default     bool   `json:"default" jsonschema:"the workspace chosen at pairing, which takes a request that names none"`
+}
+
+// RemoteWorkspaceShareIn is the input of remote_workspace_share.
+type RemoteWorkspaceShareIn struct {
+	WorkspaceID string `json:"workspace_id" jsonschema:"the workspace id"`
+	Shared      bool   `json:"shared" jsonschema:"false to hide the workspace, true to share it again"`
+}
+
+// remoteWorkspaceOut describes w as remote_workspaces lists it.
+func remoteWorkspaceOut(c *Call, w domain.Workspace) (RemoteWorkspaceOut, error) {
+	hidden, err := (&share.Service{Store: c.Store}).IsHidden(w.ID)
+	if err != nil {
+		return RemoteWorkspaceOut{}, err
+	}
+	st, err := c.Store.Remote.State()
+	if err != nil {
+		return RemoteWorkspaceOut{}, err
+	}
+	return RemoteWorkspaceOut{WorkspaceID: w.ID, Name: w.Name, Shared: !hidden, Default: w.ID == st.LocalWorkspaceID}, nil
 }
 
 // RemoteFileSendIn is the input of remote_file_send.
@@ -143,6 +174,43 @@ func registerRemote(r *Registry) {
 				return RemoteStatusOut{}, err
 			}
 			return remoteStatusOut(c, st), nil
+		})
+
+	Register(r, Spec{Name: "remote_workspaces", Description: "List the workspaces that are not archived, whether each is shared with the phone app and which one takes requests that name none. Every workspace is shared until it is hidden with remote_workspace_share. The list is for this Mac: it includes hidden ones."},
+		func(ctx context.Context, c *Call, in struct{}) ([]RemoteWorkspaceOut, error) {
+			list, err := c.Store.Workspaces.List(false)
+			if err != nil {
+				return nil, err
+			}
+			out := []RemoteWorkspaceOut{}
+			for _, w := range list {
+				o, err := remoteWorkspaceOut(c, w)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, o)
+			}
+			return out, nil
+		})
+
+	Register(r, Spec{Name: "remote_workspace_share", Description: "Hide a workspace from the phone app, or share it again. A hidden workspace's name is not sent and requests for it are refused. It works paired or not, and stays through unpairing. User-only: see mcp.user_actions.",
+		Mutates: true, Entities: []string{EntityRemote}},
+		func(ctx context.Context, c *Call, in RemoteWorkspaceShareIn) (RemoteWorkspaceOut, error) {
+			if err := c.UserOnly("remote_workspace_share"); err != nil {
+				return RemoteWorkspaceOut{}, err
+			}
+			// Not Call.Workspace: an empty id must not fall back to the active workspace.
+			w, err := c.Store.Workspaces.Get(in.WorkspaceID)
+			if errors.Is(err, store.ErrNotFound) {
+				return RemoteWorkspaceOut{}, fmt.Errorf("workspace_id %q does not exist. Call remote_workspaces for the ids", in.WorkspaceID)
+			}
+			if err != nil {
+				return RemoteWorkspaceOut{}, err
+			}
+			if err := (&share.Service{Store: c.Store}).SetHidden(w.ID, !in.Shared); err != nil {
+				return RemoteWorkspaceOut{}, err
+			}
+			return remoteWorkspaceOut(c, w)
 		})
 
 	Register(r, Spec{Name: "remote_file_send", Description: "Send a file to the phone app with the answer to a remote request. in_reply_to is the id of the user's message the request arrived as; path must be inside that request's attachments folder or the workspace folder, at most 25 MB.",

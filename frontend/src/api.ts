@@ -1852,6 +1852,14 @@ export const remote_status = () => call<RemoteStatus>("remote_status", {});
 export const remote_pair = (a: { code: string; workspace_id: string }) => call<RemoteStatus>("remote_pair", a);
 export const remote_unpair = () => call<RemoteStatus>("remote_unpair", {});
 export const remote_enable = (a: { enabled: boolean }) => call<RemoteStatus>("remote_enable", a);
+export interface RemoteWorkspace {
+  workspace_id: string;
+  name: string;
+  shared: boolean;
+  default: boolean;
+}
+export const remote_workspaces = () => call<RemoteWorkspace[]>("remote_workspaces", {});
+export const remote_workspace_share = (a: { workspace_id: string; shared: boolean }) => call<RemoteWorkspace>("remote_workspace_share", a);
 export const remote_file_send = (a: { in_reply_to: string; path: string }) =>
   call<{ file_id: string; name: string; size: number; sha256: string }>("remote_file_send", a);
 export const remote_approval_request = (a: { in_reply_to: string; operation: string; params?: Record<string, unknown>; summary: string }) =>

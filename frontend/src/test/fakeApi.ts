@@ -899,6 +899,15 @@ const fns = {
     state.remote = { ...state.remote, enabled: a.enabled, state: a.enabled ? ("online" as const) : ("off" as const) };
     return { ...state.remote };
   }),
+  remote_workspaces: vi.fn(async () =>
+    state.fx.workspaces.map((w) => ({ workspace_id: w.id, name: w.name, shared: true, default: w.id === state.remote.local_workspace_id })),
+  ),
+  remote_workspace_share: vi.fn(async (a: { workspace_id: string; shared: boolean }) => ({
+    workspace_id: a.workspace_id,
+    name: state.fx.workspaces.find((w) => w.id === a.workspace_id)?.name ?? "",
+    shared: a.shared,
+    default: a.workspace_id === state.remote.local_workspace_id,
+  })),
   remote_file_send: vi.fn(async () => ({ file_id: "file-1", name: "out.txt", size: 3, sha256: "abc" })),
   remote_approval_request: vi.fn(async () => ({ approval_id: "approval-1", status: "awaiting_approval" })),
   client_log: vi.fn(async () => ({})),

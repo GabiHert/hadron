@@ -2940,6 +2940,27 @@
     "fields": null
   },
   {
+    "name": "remote_workspace_share",
+    "mutates": true,
+    "fields": [
+      {
+        "name": "workspace_id",
+        "required": true,
+        "type": "string"
+      },
+      {
+        "name": "shared",
+        "required": true,
+        "type": "boolean"
+      }
+    ]
+  },
+  {
+    "name": "remote_workspaces",
+    "mutates": false,
+    "fields": null
+  },
+  {
     "name": "routine_create",
     "mutates": true,
     "fields": [
