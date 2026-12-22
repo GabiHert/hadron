@@ -218,7 +218,11 @@ func (w *Worker) SendFile(ctx context.Context, inReplyTo, path string) (FileInfo
 	if err := w.stillShared(row); err != nil {
 		return FileInfo{}, err
 	}
-	info, err := w.tr.UploadFile(ctx, row.RemoteRequestID, filepath.Base(path), bytes.NewReader(data))
+	hide, err := w.redactor()
+	if err != nil {
+		return FileInfo{}, err
+	}
+	info, err := w.tr.UploadFile(ctx, row.RemoteRequestID, outgoingName(filepath.Base(path), hide), bytes.NewReader(data))
 	if err != nil {
 		return FileInfo{}, err
 	}

@@ -216,10 +216,12 @@ func TestRefreshManifestIsNotLost(t *testing.T) {
 	name.Store("Alpha")
 	var calls atomic.Int32
 	building, release := make(chan struct{}), make(chan struct{})
+	var id atomic.Value // the workspace listed must be a shared one
+	id.Store("")
 	r := newRig(t, clk, func(c *Config) {
 		c.HeartbeatEvery = 1000 * time.Hour
 		c.Manifest = func(ctx context.Context) (Manifest, error) {
-			m := BuildManifest("1", false, nil, nil, []ManifestWorkspace{{ID: "a", Name: name.Load().(string)}})
+			m := BuildManifest("1", false, nil, nil, []ManifestWorkspace{{ID: id.Load().(string), Name: name.Load().(string)}})
 			if calls.Add(1) == 1 { // hold the first publish: its content is already out of date
 				close(building)
 				<-release
@@ -227,6 +229,7 @@ func TestRefreshManifestIsNotLost(t *testing.T) {
 			return m, nil
 		}
 	})
+	id.Store(r.ws.ID)
 	r.run()
 	r.pair(t)
 	<-building

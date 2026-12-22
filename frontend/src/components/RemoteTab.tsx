@@ -86,6 +86,7 @@ function PhoneWorkspaces({ board }: { board: Board }) {
       <p className="hint" style={{ marginBottom: 6 }}>
         Every workspace is shown on the phone, new ones too, unless you uncheck it here. A hidden workspace's name is not sent.
       </p>
+      <p className="hint" style={{ marginBottom: 6 }}>Hiding cannot catch nicknames, old names, or what is inside files.</p>
       <div role="group" aria-labelledby="phone-workspaces">
         {rows.map((w) => (
           <label key={w.workspace_id} className="inline" style={{ flexWrap: "nowrap", marginBottom: 4 }}>

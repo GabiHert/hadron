@@ -3,6 +3,7 @@
 package remotetest
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -126,6 +127,7 @@ type FakeMailbox struct {
 	seq         int
 	lastHeaders http.Header
 	pollQueries []string
+	bodies      []string
 }
 
 type fmItem struct {
@@ -324,6 +326,13 @@ func (m *FakeMailbox) PollQueries() []string {
 	return append([]string(nil), m.pollQueries...)
 }
 
+// Sent returns every request the device made: its method, address and body.
+func (m *FakeMailbox) Sent() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.bodies...)
+}
+
 // Acks returns the recorded acknowledgements.
 func (m *FakeMailbox) Acks() []Ack {
 	m.mu.Lock()
@@ -404,8 +413,11 @@ func (m *FakeMailbox) issueLocked() map[string]any {
 }
 
 func (m *FakeMailbox) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	m.mu.Lock()
 	m.lastHeaders = r.Header.Clone()
+	m.bodies = append(m.bodies, r.Method+" "+r.URL.String()+"\n"+string(body))
 	for _, f := range m.fails {
 		if f.n > 0 && strings.Contains(r.URL.Path, f.match) && strings.HasPrefix(r.URL.Path, "/v1/device") && r.URL.Path != "/v1/devices/pair" && r.URL.Path != "/v1/devices/refresh" {
 			f.n--

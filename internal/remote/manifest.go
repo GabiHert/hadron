@@ -194,6 +194,11 @@ func (w *Worker) publishManifest(ctx context.Context) {
 		w.logErr("remote manifest", err)
 		return
 	}
+	// Before the hash, so a change in what is hidden publishes again.
+	if m, err = w.outgoingManifest(m); err != nil {
+		w.logErr("remote manifest", err)
+		return
+	}
 	hash := m.Hash()
 	st := w.state()
 	now := w.clk.Now()

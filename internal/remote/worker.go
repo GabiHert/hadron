@@ -621,6 +621,11 @@ func (w *Worker) sendDue(ctx context.Context) {
 			w.logErr("remote outbox", err)
 			return
 		}
+		hide, err := w.redactor()
+		if err != nil {
+			w.logErr("remote outbox", err)
+			return // everything stays queued
+		}
 		groups := map[string][]domain.RemoteEvent{}
 		var order []string
 		for _, e := range due {
@@ -637,6 +642,9 @@ func (w *Worker) sendDue(ctx context.Context) {
 				if a := e.Approval; a != nil {
 					out[i].Approval = &EventApproval{ApprovalID: a.ApprovalID, Operation: a.Operation, Params: a.Params, ExpiresInSeconds: a.ExpiresInSeconds}
 				}
+			}
+			for i := range out {
+				out[i] = outgoing(out[i], hide)
 			}
 			accepted, err := w.tr.PostEvents(ctx, req, out)
 			if ctx.Err() != nil {
@@ -758,6 +766,12 @@ func (w *Worker) Pair(ctx context.Context, code, localWorkspaceID string) (Statu
 	if name == "" {
 		name = hostName()
 	}
+	// A host name can hold a workspace's name too.
+	hide, err := w.redactor()
+	if err != nil {
+		return w.Status(), errors.New("the workspace settings cannot be read; try again")
+	}
+	name = hide(name)
 	res, err := w.tr.Pair(ctx, code, name, w.cfg.Version, "darwin/arm64")
 	if err != nil {
 		return w.Status(), err

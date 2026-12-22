@@ -131,8 +131,15 @@ describe("Settings → Remote", () => {
 
 describe("Settings → Remote → Workspaces on your phone", () => {
   const INTRO = "Every workspace is shown on the phone, new ones too, unless you uncheck it here. A hidden workspace's name is not sent.";
+  const LIMITS = "Hiding cannot catch nicknames, old names, or what is inside files.";
   const REFUSED = "Requests that name no workspace are refused until you show Alpha again.";
   const NONE = "No workspace is shown on the phone.";
+
+  it("says what hiding cannot catch", async () => {
+    paired();
+    await openTab();
+    expect(await screen.findByText(LIMITS)).toBeInTheDocument();
+  });
 
   it("lists every workspace in order, checked, and marks the default", async () => {
     paired();

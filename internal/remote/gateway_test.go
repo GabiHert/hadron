@@ -75,7 +75,7 @@ const replySuffix = " (answer with chat_post in_reply_to=%s and reply_status pro
 
 // newGWRig wires a real session service whose PATH holds only a fake claude, a registry, a gateway
 // and a paired worker that polls a fake mailbox.
-func newGWRig(t *testing.T, silent bool, ready time.Duration) *gwRig {
+func newGWRig(t *testing.T, silent bool, ready time.Duration, mod ...func(*remote.Config)) *gwRig {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HADRON_HOME", home)
@@ -127,8 +127,12 @@ func newGWRig(t *testing.T, silent bool, ready time.Duration) *gwRig {
 	r.gw.Invoke = invoke
 	r.planner_ = &recordingPlanner{real: &remote.SessionsPlanner{Sessions: svc, Store: st, Invoke: invoke, ReadyTimeout: ready}}
 	r.gw.Planner = r.planner_
-	r.w = remote.New(remote.Config{Store: st, Home: home, Server: remote.ServerURL(), Creds: remote.NewCredentialStore(home),
-		Version: "1.0.0", DeviceName: "Studio Mac", HeartbeatEvery: time.Hour, Process: r.gw.Process, Log: dlog.New(logs)})
+	cfg := remote.Config{Store: st, Home: home, Server: remote.ServerURL(), Creds: remote.NewCredentialStore(home),
+		Version: "1.0.0", DeviceName: "Studio Mac", HeartbeatEvery: time.Hour, Process: r.gw.Process, Log: dlog.New(logs)}
+	for _, f := range mod {
+		f(&cfg)
+	}
+	r.w = remote.New(cfg)
 	r.gw.Worker = r.w
 
 	ctx, stop := context.WithCancel(context.Background())

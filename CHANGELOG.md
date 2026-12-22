@@ -8,6 +8,7 @@ for its "What's new" window.
 ## [Unreleased]
 
 ### Added
+- Remote voice: a hidden workspace's name is also replaced in the replies, approvals and file names your other workspaces send to the phone.
 - Remote voice: the phone app can see your workspaces and send each request to the one you choose.
 - Remote voice: hide any workspace from the phone app in Settings › Remote; its name never leaves your Mac and requests for it are refused.
 
