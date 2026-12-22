@@ -106,11 +106,16 @@ func hideParams(raw json.RawMessage, hide func(string) string) json.RawMessage {
 func outgoingName(name string, hide func(string) string) string {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	out := hide(stem)
-	if out == stem {
+	out := hide(stem) + ext
+	// A dot can join a name's words, so a name may run into what looks like the extension. An
+	// extension that is a name by itself is left as the file type it is.
+	if whole := hide(name); ext != "" && hide(ext[1:]) == ext[1:] && whole != hide(stem)+ext {
+		out = whole
+	}
+	if out == name {
 		return name
 	}
-	return safeName(out + ext)
+	return safeName(out)
 }
 
 // outgoingManifest hides names in the text this Hadron does not write itself, and in the summaries

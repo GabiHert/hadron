@@ -213,3 +213,40 @@ func TestThePairingNameHidesTheName(t *testing.T) {
 		t.Fatalf("device name = %q", got)
 	}
 }
+
+// People and tools write a workspace's name in many ways: in text, files, folders and branches.
+func TestAHiddenNameIsCaughtHoweverItIsJoined(t *testing.T) {
+	r := newGWRig(t, false, 5*time.Second)
+	r.hide(r.workspace("Bravo Quokka9"))
+	sent := r.mb.Enqueue("go")
+	id := r.waitDelivered(sent.ItemID)
+	r.waitKinds(sent.RequestID, "progress")
+	r.post(r.ws, id, "bravo-quokka9_notes.txt Bravo_Quokka9 BravoQuokka9 https://x.test/bravo.quokka9/1 /tmp/bravo-quokka9/a", "progress")
+	for _, name := range []string{"bravo-quokka9_notes.txt", "Bravo_Quokka9.md", "BravoQuokka9", "Bravo.Quokka9"} {
+		path := filepath.Join(r.ws.Root, name)
+		if err := os.WriteFile(path, []byte("n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.w.SendFile(r.ctx, id, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.waitKinds(sent.RequestID, "progress", "progress", "file", "file", "file", "file")
+	r.noEventsOwed()
+	r.neverSent("quokka")
+	evs := r.mb.Events(sent.RequestID)
+	X := hiddenWord
+	if want := X + "_notes.txt " + X + " " + X + " https://x.test/" + X + "/1 /tmp/" + X + "/a"; evs[1].Text != want {
+		t.Fatalf("text = %q", evs[1].Text)
+	}
+	var names []string
+	for _, e := range evs[2:] {
+		names = append(names, e.Text)
+	}
+	if got, want := strings.Join(names, "|"), X+"_notes.txt|"+X+".md|"+X+"|"+X; got != want {
+		t.Fatalf("file names = %q", got)
+	}
+}

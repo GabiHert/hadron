@@ -131,7 +131,7 @@ describe("Settings → Remote", () => {
 
 describe("Settings → Remote → Workspaces on your phone", () => {
   const INTRO = "Every workspace is shown on the phone, new ones too, unless you uncheck it here. A hidden workspace's name is not sent.";
-  const LIMITS = "Hiding cannot catch nicknames, old names, or what is inside files.";
+  const LIMITS = "Hiding cannot catch nicknames, old names, other spellings, or what is inside files.";
   const REFUSED = "Requests that name no workspace are refused until you show Alpha again.";
   const NONE = "No workspace is shown on the phone.";
 

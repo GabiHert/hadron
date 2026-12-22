@@ -14,9 +14,11 @@ const HiddenWord = "um workspace oculto"
 // HiddenWord. It holds the names as they are now, so take a new one for each send. When the names
 // cannot be read there is no function, and the caller must send nothing.
 //
-// A name matches as whole words, in any case, with any run of white space between its words. A match
-// that lies wholly inside the name of a shared workspace is kept, which includes a name a shared
-// workspace also has. Nicknames and old names are not known and not caught.
+// A name matches as whole words, in any case and with or without Latin accents. Its words may be
+// joined by any run of white space, hyphens, underscores and dots, or by nothing, as in file, folder
+// and branch names. A match that lies wholly inside the name of a shared workspace is kept, which
+// includes a name a shared workspace also has. Nicknames, old names and other spellings, a plural
+// among them, are not caught.
 func (s *Service) Redactor() (func(string) string, error) {
 	all, err := s.Store.Workspaces.List(true)
 	if err != nil {
@@ -28,10 +30,7 @@ func (s *Service) Redactor() (func(string) string, error) {
 	}
 	var hidden, shared [][][]rune
 	for _, w := range all {
-		var words [][]rune
-		for _, f := range strings.Fields(norm.NFC.String(w.Name)) {
-			words = append(words, []rune(f))
-		}
+		words := nameWords(w.Name)
 		switch {
 		case len(words) == 0:
 		case ids[w.ID]:
@@ -41,6 +40,39 @@ func (s *Service) Redactor() (func(string) string, error) {
 		}
 	}
 	return func(text string) string { return replace(text, hidden, shared) }, nil
+}
+
+// nameWords splits a name where a separator stands between two of its words. Punctuation at either
+// end stays part of the name, so ".net" is not "net".
+func nameWords(name string) [][]rune {
+	r := []rune(strings.TrimSpace(norm.NFC.String(name)))
+	first, last := 0, len(r)
+	for first < last && isSeparator(r[first]) {
+		first++
+	}
+	for last > first && isSeparator(r[last-1]) {
+		last--
+	}
+	if first == last { // nothing but separators: the name as it is, if it is not blank
+		if len(r) == 0 {
+			return nil
+		}
+		return [][]rune{r}
+	}
+	var words [][]rune
+	for _, f := range strings.FieldsFunc(string(r[first:last]), isSeparator) {
+		words = append(words, []rune(f))
+	}
+	words[0] = append(append([]rune{}, r[:first]...), words[0]...)
+	words[len(words)-1] = append(words[len(words)-1], r[last:]...)
+	return words
+}
+
+// isSeparator says whether c can stand between two words of a name: white space, an underscore, a
+// dot, or a hyphen or dash of any kind.
+func isSeparator(c rune) bool {
+	return unicode.IsSpace(c) || unicode.Is(unicode.Pd, c) || c == '_' || c == '.' ||
+		c == '\u00ad' || c == '\u2043' || c == '\u2212' // soft hyphen, hyphen bullet, minus sign
 }
 
 // replace returns text as it came when nothing matches.
@@ -99,12 +131,8 @@ func match(r []rune, i int, words [][]rune) (int, bool) {
 	j := i
 	for k, word := range words {
 		if k > 0 {
-			start := j
-			for j < len(r) && unicode.IsSpace(r[j]) {
+			for j < len(r) && isSeparator(r[j]) {
 				j++
-			}
-			if j == start {
-				return 0, false
 			}
 		}
 		for _, c := range word {
@@ -124,8 +152,9 @@ func match(r []rune, i int, words [][]rune) (int, bool) {
 // isWord says whether c is part of a word: a letter, a digit or an accent.
 func isWord(c rune) bool { return unicode.IsLetter(c) || unicode.IsNumber(c) || unicode.IsMark(c) }
 
-// sameLetter compares two characters without regard to case.
+// sameLetter compares two characters without regard to case or to a Latin accent.
 func sameLetter(a, b rune) bool {
+	a, b = unaccented(a), unaccented(b)
 	if a == b {
 		return true
 	}
@@ -135,4 +164,22 @@ func sameLetter(a, b rune) bool {
 		}
 	}
 	return false
+}
+
+// unaccented returns the Latin letter under c's accents, or c itself. Other scripts are left alone:
+// there a mark often makes another letter.
+func unaccented(c rune) rune {
+	if c < unicode.MaxASCII {
+		return c
+	}
+	d := []rune(norm.NFD.String(string(c)))
+	if len(d) < 2 || !unicode.Is(unicode.Latin, d[0]) {
+		return c
+	}
+	for _, m := range d[1:] {
+		if !unicode.Is(unicode.Mn, m) {
+			return c
+		}
+	}
+	return d[0]
 }
