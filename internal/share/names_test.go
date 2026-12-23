@@ -68,6 +68,113 @@ func TestHiddenNamesAreReplaced(t *testing.T) {
 	}
 }
 
+// An invisible character inside a name leaves it looking the same on a screen.
+func TestInvisibleCharactersDoNotHideAName(t *testing.T) {
+	const X = hiddenWord
+	st, s, _ := open(t)
+	create(t, st, "Alpha Two")
+	for _, n := range []string{"Bravo Quokka9", "Órbita", "Alpha", "Del\u200bta", "👩\u200d💻 Lab", "\u200b\u2060", "\u00ad", "\u00ad \u00ad", "Café Lab", "май", "Net\u00adwork", "\u00ad Foo", "Lab 1"} {
+		if err := s.SetHidden(create(t, st, n).ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := redactor(t, s)
+	for _, inv := range []string{
+		"\u200b", "\u200c", "\u200d", "\u200e", "\u202e", "\u2060", "\u2064", "\u2066", "\ufeff", "\u00ad", "\u061c", "\u180e",
+		"\u034f", "\u115f", "\u3164", "\uffa0", "\ufe0e", "\ufe0f", "\U000E0041", "\U000E0100", "\x00", "\x1b", "\u200b\u2060\ufeff",
+	} {
+		for in, want := range map[string]string{
+			"see Bra" + inv + "vo Quokka9 now":       "see " + X + " now",
+			"Bravo" + inv + "Quokka9":                X,
+			"Bravo " + inv + " Quokka9":              X,
+			"Bravo-" + inv + "quokka9.txt":           X + ".txt",
+			"B" + inv + "ravo Quokka" + inv + "9":    X,
+			inv + "Bravo Quokka9" + inv:              inv + X + inv,
+			"O" + inv + "\u0301rbita":                X,
+			"Del" + inv + "ta and Delta":             X + " and " + X,
+			"Al" + inv + "pha Two stays, Alpha goes": "Al" + inv + "pha Two stays, " + X + " goes",
+		} {
+			if got := f(in); got != want {
+				t.Errorf("%+q: got %+q, want %+q", in, got, want)
+			}
+		}
+	}
+	for in, want := range map[string]string{
+		"Cafe\u200b\u0301-Lab, Bravo Quokka9\ufe0f": X + ", " + X + "\ufe0f",
+		"ма\u200bи\u200b\u0306":                     X,
+		"net\u00adwork, Net Work":                   X + ", " + X,
+		"Bravo Quokka9\u200bs":                      X + "\u200bs",
+		"foo, Foo":                                  X + ", " + X,
+		"👩\u200d💻 lab":                              X,
+		"👨\u200d👩\u200d👧 Bravo Quokka9 ❤\ufe0f\u200d🔥": "👨\u200d👩\u200d👧 " + X + " ❤\ufe0f\u200d🔥",
+	} {
+		if got := f(in); got != want {
+			t.Errorf("%+q: got %+q, want %+q", in, got, want)
+		}
+	}
+	for _, in := range []string{
+		"", "\u200b", "\u00ad", "👨\u200d👩\u200d👧 ❤\ufe0f 🏴\U000E0067\U000E0062\U000E007F", "O\u0301 co\u00adope\u00adration", "Bra\u200bvos Quokka9",
+		"Bravo Quok\nka9", "Lab 1\ufe0f\u20e3", "a b  c", "xBra\u200bvo Quokka9", "Bra\u200bvo", "می\u200cخواهم",
+	} {
+		if got := f(in); got != in {
+			t.Errorf("%+q was changed to %+q", in, got)
+		}
+	}
+}
+
+// With plain names only, it is the text that calls for the second look.
+func TestAnInvisibleCharacterInTheTextAlone(t *testing.T) {
+	st, s, _ := open(t)
+	for _, n := range []string{"Bravo Quokka9", "Alpha", "Alpha Two"} {
+		if err := s.SetHidden(create(t, st, n).ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := create(t, st, "Bravo Quokka9 Plan")
+	old.Archived = true
+	if err := st.Workspaces.Update(&old); err != nil {
+		t.Fatal(err)
+	}
+	f := redactor(t, s)
+	for in, want := range map[string]string{
+		"Bra\u200bvo Quokka9":      hiddenWord,
+		"Bra\u200bvo Quokka9 Plan": hiddenWord + " Plan",   // an archived name protects nothing
+		"Alpha Two\u200bs":         hiddenWord + "\u200bs", // the longer match of the two looks wins
+		"🏴 Al\u200bpha":            "🏴 " + hiddenWord,      // the flag has ended
+		"Alpha\u200b Two":          hiddenWord,
+		"Al\U000E0067pha 🏴 \U000E0067Alpha 🏴\U000E0020x\U000E0067Alpha": hiddenWord + " 🏴 \U000E0067" + hiddenWord + " 🏴\U000E0020x\U000E0067" + hiddenWord,
+	} {
+		if got := f(in); got != want {
+			t.Errorf("%+q: got %+q, want %+q", in, got, want)
+		}
+	}
+}
+
+// A name that is written as it is kept is replaced whatever a shared name looks like without its
+// invisible characters.
+func TestFlagsAreDifferentNames(t *testing.T) {
+	const england, scotland = "🏴\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F Ops", "🏴\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F Ops"
+	st, s, _ := open(t)
+	if err := s.SetHidden(create(t, st, england).ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := redactor(t, s)("in " + scotland + " now"); got != "in "+scotland+" now" {
+		t.Errorf("another flag was changed: %+q", got)
+	}
+	create(t, st, scotland)
+	if got := redactor(t, s)(england + ", " + scotland + ", O\u200bps"); got != hiddenWord+", "+scotland+", O\u200bps" {
+		t.Errorf("got %+q", got)
+	}
+	// Two names only an invisible character tells apart.
+	if err := s.SetHidden(create(t, st, "👩\u200d💻").ID, true); err != nil {
+		t.Fatal(err)
+	}
+	create(t, st, "👩💻")
+	if got := redactor(t, s)("👩\u200d💻 👩💻"); got != hiddenWord+" 👩💻" {
+		t.Errorf("got %+q", got)
+	}
+}
+
 func TestAnArchivedHiddenNameIsStillHidden(t *testing.T) {
 	st, s, _ := open(t)
 	w := create(t, st, "Bravo")

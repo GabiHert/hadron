@@ -1,6 +1,7 @@
 package share
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -17,8 +18,9 @@ const HiddenWord = "um workspace oculto"
 // A name matches as whole words, in any case and with or without Latin accents. Its words may be
 // joined by any run of white space, hyphens, underscores and dots, or by nothing, as in file, folder
 // and branch names. A match that lies wholly inside the name of a shared workspace is kept, which
-// includes a name a shared workspace also has. Nicknames, old names and other spellings, a plural
-// among them, are not caught.
+// includes a name a shared workspace also has. The text is then read once more as it looks on a
+// screen, so an invisible character inside a name does not let it through; that can only add matches.
+// Nicknames, old names and other spellings, a plural among them, are not caught.
 func (s *Service) Redactor() (func(string) string, error) {
 	all, err := s.Store.Workspaces.List(true)
 	if err != nil {
@@ -28,18 +30,46 @@ func (s *Service) Redactor() (func(string) string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var hidden, shared [][][]rune
+	var written, seen names // as they are written, and as they look on a screen
+	invisible := false      // a name holds an invisible character
 	for _, w := range all {
-		words := nameWords(w.Name)
-		switch {
-		case len(words) == 0:
-		case ids[w.ID]:
-			hidden = append(hidden, words)
-		case !w.Archived:
-			shared = append(shared, words)
+		look := asSeen(w.Name)
+		if look != "" && (ids[w.ID] || !w.Archived) {
+			written.add(w.Name, ids[w.ID])
+			seen.add(look, ids[w.ID])
+			invisible = invisible || strings.ContainsFunc(w.Name, isInvisible)
 		}
 	}
-	return func(text string) string { return replace(text, hidden, shared) }, nil
+	return func(text string) string {
+		if len(written.hidden) == 0 {
+			return text
+		}
+		r := []rune(norm.NFC.String(text))
+		until := make([]int, len(r))
+		found := written.find(r, func(start, end int) { until[start] = max(until[start], end) })
+		if invisible || strings.ContainsFunc(text, isInvisible) {
+			view, from, to := screen(r)
+			found = seen.find(view, func(start, end int) { until[from[start]] = max(until[from[start]], to[end-1]) }) || found
+		}
+		if !found {
+			return text
+		}
+		return replace(r, until)
+	}, nil
+}
+
+// names are the names of the hidden and of the shared workspaces, in words.
+type names struct{ hidden, shared [][][]rune }
+
+func (n *names) add(name string, hidden bool) {
+	words := nameWords(name)
+	switch {
+	case len(words) == 0:
+	case hidden:
+		n.hidden = append(n.hidden, words)
+	default:
+		n.shared = append(n.shared, words)
+	}
 }
 
 // nameWords splits a name where a separator stands between two of its words. Punctuation at either
@@ -75,16 +105,12 @@ func isSeparator(c rune) bool {
 		c == '\u00ad' || c == '\u2043' || c == '\u2212' // soft hyphen, hyphen bullet, minus sign
 }
 
-// replace returns text as it came when nothing matches.
-func replace(text string, hidden, shared [][][]rune) string {
-	if len(hidden) == 0 {
-		return text
-	}
-	r := []rune(norm.NFC.String(text))
+// find reports where each hidden name in r starts and ends, and whether there is one.
+func (n names) find(r []rune, report func(start, end int)) bool {
 	// keep[i] is the furthest end of a shared name that covers position i.
 	keep := make([]int, len(r))
 	for i := range r {
-		for _, name := range shared {
+		for _, name := range n.shared {
 			if end, ok := match(r, i, name); ok {
 				for j := i; j < end; j++ {
 					keep[j] = max(keep[j], end)
@@ -92,20 +118,22 @@ func replace(text string, hidden, shared [][][]rune) string {
 			}
 		}
 	}
-	// until[i] is where the longest hidden match that starts at i ends. Every start is tried, so
-	// names that overlap are all covered, whichever is longer.
-	until := make([]int, len(r))
+	// Every start is tried, so names that overlap are all covered, whichever is longer.
 	found := false
 	for i := range r {
-		for _, name := range hidden {
+		for _, name := range n.hidden {
 			if end, ok := match(r, i, name); ok && end > keep[i] {
-				until[i], found = max(until[i], end), true
+				report(i, end)
+				found = true
 			}
 		}
 	}
-	if !found {
-		return text
-	}
+	return found
+}
+
+// replace puts HiddenWord in the place of each match. until[i] is where the longest one that starts
+// at i ends, or 0.
+func replace(r []rune, until []int) string {
 	var out strings.Builder
 	for i := 0; i < len(r); {
 		if until[i] == 0 {
@@ -121,6 +149,52 @@ func replace(text string, hidden, shared [][][]rune) string {
 		i = end
 	}
 	return out.String()
+}
+
+// screen returns r as it looks on a screen, without invisible characters and with each accent back on
+// its letter, and for each character left the part of r it stands for: r[from[i]:to[i]].
+func screen(r []rune) (view []rune, from, to []int) {
+	var text strings.Builder
+	var at []int  // for each byte of text, the position in r it came from
+	flag := false // in a black flag and the tags that make it another flag, as Scotland's
+	for i, c := range r {
+		flag = c == '\U0001F3F4' || flag && c >= 0xE0020 && c <= 0xE007F
+		if isInvisible(c) && !flag {
+			continue
+		}
+		n, _ := text.WriteRune(c)
+		for ; n > 0; n-- {
+			at = append(at, i)
+		}
+	}
+	for s, done := text.String(), 0; done < len(s); {
+		n := norm.NFC.NextBoundaryInString(s[done:], true)
+		for _, c := range norm.NFC.String(s[done : done+n]) {
+			view, from, to = append(view, c), append(from, at[done]), append(to, at[done+n-1]+1)
+		}
+		done += n
+	}
+	return view, from, to
+}
+
+// asSeen returns a name as it looks on a screen. A soft hyphen inside it stands between two words.
+func asSeen(name string) string {
+	parts := strings.Split(name, "\u00ad")
+	for i, p := range parts {
+		view, _, _ := screen([]rune(p))
+		parts[i] = string(view)
+	}
+	return strings.TrimSpace(strings.Join(slices.DeleteFunc(parts, func(p string) bool { return strings.TrimSpace(p) == "" }), " "))
+}
+
+// isInvisible says whether c leaves no mark on a screen: a control or format character (zero width,
+// direction, tag), a variation selector, or another character Unicode says to ignore. White space is not.
+func isInvisible(c rune) bool {
+	if c >= ' ' && c < unicode.MaxASCII {
+		return false
+	}
+	return !unicode.IsSpace(c) &&
+		unicode.In(c, unicode.Cc, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 // match says whether the words stand at r[i] as whole words, and where they end.
